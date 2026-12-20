@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, getStoredToken, setStoredToken } from './api/client';
+import { getTransport, type EventStream } from './api/transport';
 import { AlertsView } from './components/AlertsView';
 import { AuthGate } from './components/AuthGate';
 import { BudgetView } from './components/BudgetView';
@@ -182,7 +183,7 @@ export function App() {
     }
 
     let cancelled = false;
-    let activeEs: EventSource | null = null;
+    let activeEs: EventStream | null = null;
     let reconnectTimer: number | null = null;
 
     const scheduleReconnect = () => {
@@ -199,7 +200,7 @@ export function App() {
         const { ticket } = await api.createRealtimeTicket();
         if (cancelled) return;
 
-        const es = new EventSource(api.getSseStreamUrlWithTicket(ticket));
+        const es = getTransport().openEvents(api.getSseStreamUrlWithTicket(ticket));
         activeEs = es;
 
         es.onopen = () => {

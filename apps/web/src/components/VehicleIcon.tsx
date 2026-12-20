@@ -135,8 +135,8 @@ export function VehicleIcon({
   const paint = resolveVehiclePaint(color ?? (kind === 'cybertruck' ? 'Stainless Steel' : null));
 
   if (kind !== 'generic') {
-    const maskUrl = `/vehicles/${kind}-mask.png`;
-    const linesUrl = `/vehicles/${kind}-lines.png`;
+    const maskUrl = `${import.meta.env.BASE_URL}vehicles/${kind}-mask.png`;
+    const linesUrl = `${import.meta.env.BASE_URL}vehicles/${kind}-lines.png`;
 
     return (
       <div

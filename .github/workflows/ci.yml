@@ -56,3 +56,6 @@ jobs:
 
       - name: Build Web SPA
         run: npm run build -w @opentelematics/web
+
+      - name: Build browser demo
+        run: npm run build -w @opentelematics/demo

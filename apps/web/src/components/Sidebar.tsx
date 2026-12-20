@@ -20,6 +20,7 @@ import {
 import { useState } from 'react';
 import type { AuthUserView, NavTab, Vehicle } from '../types';
 import { getStateBadgeStyle } from '../utils/format';
+import { IS_STATIC_DEMO } from '../utils/env';
 import { VehicleIcon } from './VehicleIcon';
 
 interface SidebarProps {
@@ -50,6 +51,11 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Gauge }[] = [
   { id: 'volvo-onboarding', label: 'Volvo Setup', icon: KeyRound },
   { id: 'settings', label: 'Data & Security', icon: Database },
 ];
+
+/** The public demo cannot connect a real car, so it must not ask visitors for API credentials. */
+const VISIBLE_NAV_ITEMS = IS_STATIC_DEMO
+  ? NAV_ITEMS.filter((item) => item.id !== 'onboarding' && item.id !== 'volvo-onboarding')
+  : NAV_ITEMS;
 
 export function Sidebar({
   activeTab,
@@ -170,7 +176,7 @@ export function Sidebar({
 
       {/* Navigation */}
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-        {NAV_ITEMS.map((item) => {
+        {VISIBLE_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (

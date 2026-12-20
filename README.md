@@ -3,6 +3,8 @@
 **Open-source, self-hosted, strictly read-only multi-brand vehicle telemetry platform.**  
 Monitor drives, charging sessions, battery health, API spend, and tax-deductible business trip energy costs—deployable for **$0/month on Cloudflare Workers Free Tier** or locally on a **Raspberry Pi / VPS with Docker**.
 
+**[Try the live demo](https://moghaffari.github.io/opentelematics/)**: it runs entirely in your browser with simulated cars, no account needed.
+
 > **License:** AGPL-3.0-or-later · **Status:** M0 + MVP + v1 + v2 + Security Hardened (see [docs/STATUS.md](./docs/STATUS.md))
 
 ---
@@ -194,6 +196,9 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │   │   │   └── vehicle-do.ts              # VehicleDurableObject (per-vehicle state machine & alarms)
 │   │   └── tests/                         # Worker unit tests (fail-closed secrets & WS auth gating)
 │   │
+│   ├── demo/                              # @opentelematics/demo (static browser demo for GitHub Pages)
+│   │   └── src/                           # Runs the real API server + in-memory SQLite inside the page
+│   │
 │   └── node/                              # @opentelematics/node (Node.js 24 / Docker / Pi Entrypoint)
 │       └── src/index.ts                   # Hono Node server, static SPA serving, SQLite init & poll loop
 │
@@ -231,6 +236,8 @@ Open **http://localhost:3000** and click **Launch Simulator Demo** to explore:
 - Interactive **Drive / AC Charge / DC Charge / Park / Sleep** simulator controls
 - **OpenStreetMap** live position & drive route maps
 - **Charging Receipts** & **Business Trip Tax Cost Matching** CSV exports
+
+*(The public demo is `apps/demo`, which needs no server: after `npm run build`, start it with `npm run dev -w @opentelematics/demo`. Pushing to `main` publishes it through `.github/workflows/demo.yml`. In a fork, first choose **GitHub Actions** under **Settings → Pages**.)*
 
 *(Optional: for hot-reloading frontend development, run `npm run dev -w @opentelematics/web` in a second terminal; Vite proxies `/api/*` to `http://localhost:3000`.)*
 

@@ -15,7 +15,7 @@ RUN npm --workspace=@opentelematics/web run build
 # Keep only what the Node server needs at runtime
 RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
   && npm ci --omit=dev --workspace=@opentelematics/node \
-  && rm -rf apps/cloudflare apps/web/src
+  && rm -rf apps/cloudflare apps/demo apps/web/src
 
 FROM node:24-alpine AS runner
 WORKDIR /app

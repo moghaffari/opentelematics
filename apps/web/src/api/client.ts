@@ -48,12 +48,19 @@ import type {
   VolvoSyncResponse,
   YearReviewResponse,
 } from '../types';
+import { IS_STATIC_DEMO } from '../utils/env';
+import { getTransport } from './transport';
 
 const TOKEN_STORAGE_KEY = 'opentelematics_session_token';
 
+/** Each demo tab has its own server, so a token from another tab would be rejected. */
+function tokenStorage(): Storage {
+  return IS_STATIC_DEMO ? sessionStorage : localStorage;
+}
+
 export function getStoredToken(): string | null {
   try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
+    return tokenStorage().getItem(TOKEN_STORAGE_KEY);
   } catch {
     return null;
   }
@@ -62,9 +69,9 @@ export function getStoredToken(): string | null {
 export function setStoredToken(token: string | null): void {
   try {
     if (token) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      tokenStorage().setItem(TOKEN_STORAGE_KEY, token);
     } else {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      tokenStorage().removeItem(TOKEN_STORAGE_KEY);
     }
   } catch {
     // ignore storage errors
@@ -104,7 +111,7 @@ async function request<T>(
     headers['Authorization'] = `Bearer ${activeToken}`;
   }
 
-  const res = await fetch(path, {
+  const res = await getTransport().fetch(path, {
     method: options.method ?? 'GET',
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -132,7 +139,7 @@ export async function downloadFile(path: string, filename: string): Promise<void
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  const res = await fetch(path, { headers });
+  const res = await getTransport().fetch(path, { headers });
   if (!res.ok) {
     throw new ApiError(res.status, `HTTP_${res.status}`, `Download failed (${res.status})`);
   }
