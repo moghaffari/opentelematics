@@ -1,0 +1,16 @@
+name: Question or setup help
+description: You are stuck with the setup, or something is unclear
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Remove VINs, locations, email addresses, tokens and your own domain from text, logs and screenshots.
+        The [README](https://github.com/moghaffari/opentelematics#readme) and the [Cloudflare guide](https://github.com/moghaffari/opentelematics/blob/main/docs/CLOUDFLARE_DEPLOY.md) cover the setup steps.
+  - type: textarea
+    id: question
+    attributes:
+      label: What is your question?
+      description: For setup problems, say where you run it (Cloudflare, Docker, Raspberry Pi), which step you are at and what you see.
+    validations:
+      required: true
