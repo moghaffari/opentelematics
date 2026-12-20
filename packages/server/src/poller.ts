@@ -7,9 +7,11 @@ import {
   VehicleStateMachine,
   calculateChargeCost,
   evaluateAutoTagRules,
+  evaluateBudgetAlert,
   evaluateSnapshotAlerts,
   findMatchingGeofence,
   findMatchingTariff,
+  getBillingPeriod,
   type AlertConfig,
   type BudgetConfig,
   type BudgetStatus,
@@ -20,6 +22,14 @@ import {
   type Vehicle,
   type VehicleOnlineState,
 } from '@opentelematics/core';
+import { deliverNotification, notifyVehicleAlerts } from './notifications.js';
+import {
+  DUE_TOLERANCE_MS,
+  ERROR_RETRY_MS,
+  PARKED_QUIET_WINDOW_MS,
+  loadPollSchedule,
+  savePollSchedule,
+} from './poll-schedule.js';
 import type { ServerDeps } from './types.js';
 
 export const BUDGET_CONFIG_SETTING_KEY = 'cost_governor.budget_config';
@@ -99,11 +109,12 @@ export async function getOrCreateStateMachine(
     return existing;
   }
 
-  const [lastSnapshot, activeDrive, activeCharge, activeParking] = await Promise.all([
+  const [lastSnapshot, activeDrive, activeCharge, activeParking, schedule] = await Promise.all([
     deps.storage.getLatestSnapshot(vehicle.id),
     deps.storage.getActiveDrive(vehicle.id),
     deps.storage.getActiveChargeSession(vehicle.id),
     deps.storage.getActiveParkingSession(vehicle.id),
+    loadPollSchedule(deps, vehicle.id),
   ]);
 
   const machine = new VehicleStateMachine({
@@ -116,7 +127,10 @@ export async function getOrCreateStateMachine(
       activeDrive,
       activeCharge,
       activeParking,
-      lastUpdatedAt: vehicle.lastSeenAt ?? vehicle.updatedAt,
+      parkedPollAttempt: vehicle.state === 'parked' ? (schedule?.parkedPollAttempt ?? 0) : 0,
+      // Sleep checks refresh only `updatedAt`; it tells us how recently the car was still parked
+      lastUpdatedAt:
+        vehicle.state === 'asleep' ? vehicle.updatedAt : (vehicle.lastSeenAt ?? vehicle.updatedAt),
     },
   });
 
@@ -135,6 +149,12 @@ export interface PollVehicleResult {
   nextPollDelaySec: number | null;
 }
 
+export interface PollOptions {
+  source?: 'poll' | 'manual';
+  /** Only check the non-waking online status; never request `vehicle_data`. */
+  statusOnly?: boolean;
+}
+
 /**
  * Strictly READ-ONLY, sleep-safe poll for a single vehicle.
  *
@@ -147,25 +167,97 @@ export interface PollVehicleResult {
 export async function pollVehicleOnce(
   deps: ServerDeps,
   vehicle: Vehicle,
-  options?: { source?: 'poll' | 'manual' },
+  options?: PollOptions,
 ): Promise<PollVehicleResult> {
+  const now = deps.now ? deps.now() : Date.now();
+  const { machine, result } = await executePoll(deps, vehicle, now, options);
+
+  const config = getPollingConfigForVehicle(result.vehicle);
+  const previous = await loadPollSchedule(deps, vehicle.id);
+  const parkedPollAttempt = machine?.getState().parkedPollAttempt ?? previous?.parkedPollAttempt ?? 0;
+
+  let quietUntil: number | null = null;
+  if (result.onlineState === 'online') {
+    if (options?.statusOnly) {
+      quietUntil = previous?.quietUntil ?? null;
+    } else if (
+      result.transition?.nextState === 'parked' &&
+      parkedPollAttempt >= config.parkedBackoffSec.length
+    ) {
+      quietUntil = now + PARKED_QUIET_WINDOW_MS;
+    }
+  }
+
+  await savePollSchedule(
+    deps,
+    vehicle.id,
+    {
+      nextCheckAt: now + (result.nextPollDelaySec ?? config.asleepCheckIntervalSec) * 1000,
+      quietUntil,
+      parkedPollAttempt,
+    },
+    now,
+  );
+  return result;
+}
+
+/**
+ * Scheduler entry point for every runtime: call it as often as you like, it polls only when
+ * the vehicle is due. Returns `null` when nothing was due. Rethrows after scheduling a retry.
+ */
+export async function pollVehicleIfDue(
+  deps: ServerDeps,
+  vehicle: Vehicle,
+): Promise<PollVehicleResult | null> {
+  const now = deps.now ? deps.now() : Date.now();
+  const schedule = await loadPollSchedule(deps, vehicle.id);
+  if (schedule && now + DUE_TOLERANCE_MS < schedule.nextCheckAt) return null;
+
+  const statusOnly = schedule?.quietUntil != null && now + DUE_TOLERANCE_MS < schedule.quietUntil;
+  try {
+    return await pollVehicleOnce(deps, vehicle, { source: 'poll', statusOnly });
+  } catch (err) {
+    await savePollSchedule(
+      deps,
+      vehicle.id,
+      {
+        quietUntil: schedule?.quietUntil ?? null,
+        parkedPollAttempt: schedule?.parkedPollAttempt ?? 0,
+        nextCheckAt: now + ERROR_RETRY_MS,
+      },
+      now,
+    );
+    throw err;
+  }
+}
+
+async function executePoll(
+  deps: ServerDeps,
+  vehicle: Vehicle,
+  now: number,
+  options?: PollOptions,
+): Promise<{ machine: VehicleStateMachine | null; result: PollVehicleResult }> {
   const provider = deps.providers.get(vehicle.providerId);
   if (!provider) {
     return {
-      polled: false,
-      skipped: true,
-      reason: `Provider "${vehicle.providerId}" is not registered`,
-      onlineState: vehicle.onlineState,
-      vehicle,
-      nextPollDelaySec: null,
+      machine: null,
+      result: {
+        polled: false,
+        skipped: true,
+        reason: `Provider "${vehicle.providerId}" is not registered`,
+        onlineState: vehicle.onlineState,
+        vehicle,
+        nextPollDelaySec: null,
+      },
     };
   }
 
-  const now = deps.now ? deps.now() : Date.now();
   const governor = deps.costGovernor ?? new CostGovernor();
   const pricing = provider.pricing ?? DEFAULT_TESLA_PRICING;
   const budgetConfig = await loadBudgetConfig(deps);
-  const usageRecords = await deps.storage.listApiUsage(provider.id);
+  const usageRecords = await deps.storage.listApiUsage(provider.id, {
+    from: getBillingPeriod(now, budgetConfig.billingCycleDay).periodStart,
+  });
   const budgetStatus = governor.evaluateBudget({
     providerId: provider.id,
     usageRecords,
@@ -192,13 +284,30 @@ export async function pollVehicleOnce(
     await persistTransition(deps, updatedVehicle, null, transition);
 
     return {
-      polled: false,
-      skipped: true,
-      reason: `Vehicle is ${onlineState}; read-only mode never wakes sleeping or offline vehicles.`,
-      onlineState,
-      vehicle: updatedVehicle,
-      transition,
-      nextPollDelaySec: transition.nextPollDelaySec,
+      machine,
+      result: {
+        polled: false,
+        skipped: true,
+        reason: `Vehicle is ${onlineState}; read-only mode never wakes sleeping or offline vehicles.`,
+        onlineState,
+        vehicle: updatedVehicle,
+        transition,
+        nextPollDelaySec: transition.nextPollDelaySec,
+      },
+    };
+  }
+
+  if (options?.statusOnly) {
+    return {
+      machine,
+      result: {
+        polled: false,
+        skipped: true,
+        reason: 'Parked: leaving the vehicle undisturbed so it can fall asleep.',
+        onlineState,
+        vehicle,
+        nextPollDelaySec: null,
+      },
     };
   }
 
@@ -207,13 +316,17 @@ export async function pollVehicleOnce(
     userInitiated: options?.source === 'manual',
   });
   if (!permission.allowed) {
+    await raiseBudgetPausedAlert(deps, vehicle, budgetStatus, now);
     return {
-      polled: false,
-      skipped: true,
-      reason: permission.reason ?? 'Polling paused by Cost Governor',
-      onlineState,
-      vehicle,
-      nextPollDelaySec: null,
+      machine,
+      result: {
+        polled: false,
+        skipped: true,
+        reason: permission.reason ?? 'Polling paused by Cost Governor',
+        onlineState,
+        vehicle,
+        nextPollDelaySec: null,
+      },
     };
   }
 
@@ -260,18 +373,51 @@ export async function pollVehicleOnce(
   await persistTransition(deps, updatedVehicle, snapshot, transition, budgetStatus, now);
 
   return {
-    polled: true,
-    skipped: false,
-    onlineState: snapshot.onlineState,
-    vehicle: updatedVehicle,
-    snapshot,
-    transition,
-    nextPollDelaySec: transition.nextPollDelaySec,
+    machine,
+    result: {
+      polled: true,
+      skipped: false,
+      onlineState: snapshot.onlineState,
+      vehicle: updatedVehicle,
+      snapshot,
+      transition,
+      nextPollDelaySec: transition.nextPollDelaySec,
+    },
   };
 }
 
+const BUDGET_ALERT_INTERVAL_MS = 24 * 60 * 60_000;
+
+/** Tracking stops silently at the cap, so tell the owner once a day while it lasts. */
+async function raiseBudgetPausedAlert(
+  deps: ServerDeps,
+  vehicle: Vehicle,
+  budgetStatus: BudgetStatus,
+  now: number,
+): Promise<void> {
+  if (budgetStatus.level !== 'paused') return;
+  const alert = evaluateBudgetAlert({ vehicleId: vehicle.id, budgetStatus, nowMs: now });
+  if (!alert) return;
+  const slot = await deps.storage.consumeRateLimit(
+    `alert:budget_paused:${budgetStatus.providerId}`,
+    1,
+    BUDGET_ALERT_INTERVAL_MS,
+    now,
+  );
+  if (!slot.allowed) return;
+
+  await deps.storage.insertAlert(alert);
+  deps.eventHub?.emit({ type: 'alert', alert, timestamp: alert.createdAt });
+  await deliverNotification(deps, await loadAlertConfig(deps), {
+    title: alert.title,
+    body: alert.message,
+    severity: alert.severity,
+    code: alert.type,
+  });
+}
+
 export async function persistTransition(
-  deps: Pick<ServerDeps, 'storage' | 'realtime' | 'eventHub'>,
+  deps: Pick<ServerDeps, 'storage' | 'realtime' | 'eventHub' | 'demoMode' | 'fetchImpl'>,
   vehicle: Vehicle,
   snapshot: CanonicalSnapshot | null,
   transition: StateTransitionResult,
@@ -376,6 +522,7 @@ export async function persistTransition(
         timestamp: alert.createdAt,
       });
     }
+    await notifyVehicleAlerts(deps, vehicle, alerts, alertConfig, nowMs);
   }
 
   if (deps.realtime) {

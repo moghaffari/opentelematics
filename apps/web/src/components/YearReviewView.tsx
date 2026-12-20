@@ -38,6 +38,14 @@ export function YearReviewView({ vehicle }: YearReviewViewProps) {
   const [creatingShare, setCreatingShare] = useState(false);
   const [createdUrl, setCreatedUrl] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [hasPlaces, setHasPlaces] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    api
+      .listGeofences()
+      .then((res) => setHasPlaces(res.geofences.length > 0))
+      .catch(() => setHasPlaces(null));
+  }, []);
 
   useEffect(() => {
     if (!vehicle) {
@@ -224,6 +232,16 @@ export function YearReviewView({ vehicle }: YearReviewViewProps) {
             </button>
           </div>
         </form>
+
+        {hasPlaces === false && (
+          <div
+            role="note"
+            className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2"
+          >
+            Your home is not hidden yet. Share links show the exact position everywhere except near
+            saved places. Add your home under Places before sharing.
+          </div>
+        )}
 
         {createdUrl && (
           <div className="bg-emerald-500/10 border border-emerald-500/35 rounded-xl p-4 space-y-2">

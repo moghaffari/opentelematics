@@ -45,9 +45,24 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/.well-known/*"]
 binding = "ASSETS"
 
+# Public demo, deployed with `--env demo`. `routes = []` is essential: without it the demo
+# inherits the production domain above and takes it over.
 [env.demo]
 name = "opentelematics-demo"
+routes = []
+workers_dev = true
 
 [env.demo.vars]
 DEMO_MODE = "true"
 MFA_ISSUER = "OpenTelematics Demo"
+
+# Separate storage, created with `npx wrangler d1 create opentelematics-demo`
+[[env.demo.d1_databases]]
+binding = "DB"
+database_name = "opentelematics-demo"
+database_id = "REPLACE_WITH_YOUR_DEMO_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[env.demo.durable_objects.bindings]]
+name = "VEHICLE_DO"
+class_name = "VehicleDurableObject"

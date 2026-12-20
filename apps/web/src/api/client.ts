@@ -153,7 +153,12 @@ export const api = {
   // Auth & MFA
   getAuthProviders: () => request<AuthProvidersResponse>('/api/auth/providers', { skipAuth: true }),
 
-  setupOwner: (payload: { email: string; password: string; displayName?: string }) =>
+  setupOwner: (payload: {
+    email: string;
+    password: string;
+    displayName?: string;
+    setupToken?: string;
+  }) =>
     request<AuthLoginResponse>('/api/auth/setup', {
       method: 'POST',
       body: payload,

@@ -12,6 +12,7 @@ export {
   loadBudgetConfig,
   loadPrivacyConfig,
   persistTransition,
+  pollVehicleIfDue,
   pollVehicleOnce,
   type PollVehicleResult,
 } from './poller.js';
@@ -25,6 +26,8 @@ export {
   parseImportedCharges,
   parseImportedDrives,
 } from './portability.js';
+export { isDisabledDemoUser } from './demo-user.js';
+export { runScheduledDigest } from './digests.js';
 export { seedDemoData } from './demo-seed.js';
 export { computeTaxReport } from './tax-report.js';
 export {

@@ -24,19 +24,20 @@ if ! docker compose version >/dev/null 2>&1; then
   sudo apt-get install -y -qq docker-compose-plugin
 fi
 
-mkdir -p "${INSTALL_DIR}/data"
+mkdir -p "${INSTALL_DIR}"
 cd "${INSTALL_DIR}"
 
 if [ ! -f .env ]; then
   echo "==> Generating cryptographic secrets in ${INSTALL_DIR}/.env ..."
   ENC_KEY="$(openssl rand -hex 32)"
   SESS_SECRET="$(openssl rand -hex 32)"
+  SETUP_TOKEN="$(openssl rand -hex 16)"
   cat > .env <<EOF
 PORT=3000
-DATA_DIR=/data
 DEMO_MODE=${DEMO_MODE}
 ENCRYPTION_KEY=${ENC_KEY}
 SESSION_SECRET=${SESS_SECRET}
+SETUP_TOKEN=${SETUP_TOKEN}
 MFA_ISSUER=OpenTelematics
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
@@ -61,4 +62,7 @@ echo "==> OpenTelematics is running!"
 echo "    Local URL:   http://localhost:3000"
 echo "    Network URL: http://${IP_ADDR:-<pi-ip>}:3000"
 echo "    Health:      http://localhost:3000/api/health"
-echo "    Data dir:    ${INSTALL_DIR}/data"
+echo "    Data:        Docker volume (docker volume ls | grep opentelematics-data)"
+if grep -q "^SETUP_TOKEN=." .env; then
+  echo "    Setup token: see SETUP_TOKEN in ${INSTALL_DIR}/.env (needed to create the owner account)"
+fi

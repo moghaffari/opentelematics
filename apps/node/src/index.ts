@@ -11,11 +11,11 @@ import {
 import { SimulatorProvider } from '@opentelematics/provider-simulator';
 import {
   createApp,
-  getPollingConfigForVehicle,
   loadPrivacyConfig,
   loadTeslaProviderFromStorage,
   loadVolvoProviderFromStorage,
-  pollVehicleOnce,
+  pollVehicleIfDue,
+  runScheduledDigest,
   seedDemoData,
   type ServerDeps,
 } from '@opentelematics/server';
@@ -91,7 +91,11 @@ async function main(): Promise<void> {
   const publicOrigin = process.env.PUBLIC_BASE_URL?.trim() || undefined;
 
   mkdirSync(dataDir, { recursive: true });
-  const dbPath = path.join(dataDir, 'opentelematics.db');
+  const dbPath = path.join(
+    dataDir,
+    // Demo data lives apart from real data, so switching modes never mixes the two
+    demoMode ? 'opentelematics-demo.db' : 'opentelematics.db',
+  );
 
   const driver = new NodeSqliteSqlDriver({ filename: dbPath, walMode: true });
   await runMigrations(driver);
@@ -158,6 +162,7 @@ async function main(): Promise<void> {
     mfaIssuer: process.env.MFA_ISSUER ?? 'OpenTelematics',
     allowedOAuthEmails,
     publicOrigin,
+    setupToken: process.env.SETUP_TOKEN?.trim() || undefined,
     trustProxy,
   };
 
@@ -212,7 +217,6 @@ async function main(): Promise<void> {
   });
 
   // Sleep-aware in-process scheduler (strictly read-only, never wakes sleeping vehicles)
-  const nextPollAt = new Map<string, number>();
   let pollingBusy = false;
 
   const pollTimer = setInterval(() => {
@@ -225,22 +229,14 @@ async function main(): Promise<void> {
         const vehicles = await storage.listVehicles();
         for (const vehicle of vehicles) {
           if (!vehicle.pollingEnabled) continue;
-          const dueAt = nextPollAt.get(vehicle.id) ?? 0;
-          if (now < dueAt) continue;
-
           try {
-            const result = await pollVehicleOnce(deps, vehicle, { source: 'poll' });
-            const cfg = getPollingConfigForVehicle(vehicle);
-            const delaySec =
-              result.nextPollDelaySec !== null
-                ? result.nextPollDelaySec
-                : cfg.asleepCheckIntervalSec;
-            nextPollAt.set(vehicle.id, now + delaySec * 1000);
+            await pollVehicleIfDue(deps, vehicle);
           } catch (err) {
             console.error(`[opentelematics] Poll error for ${vehicle.id}:`, err);
-            nextPollAt.set(vehicle.id, now + 60_000);
           }
         }
+
+        await runScheduledDigest(deps);
 
         // [MED-07] Automatic daily data retention pruning when retentionDays > 0
         const privacyConfig = await loadPrivacyConfig(deps);

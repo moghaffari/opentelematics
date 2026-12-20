@@ -47,6 +47,8 @@ export interface ServerDeps {
   eventHub?: EventHub;
   /** Explicit allowlist of email addresses permitted to register via external OAuth. */
   allowedOAuthEmails?: string[];
+  /** When set, creating the first owner by password requires this token (allowlisted OAuth emails do not need it). */
+  setupToken?: string;
   /** Canonical public origin (e.g. `https://telemetry.example.com`) for OAuth redirect URIs. */
   publicOrigin?: string;
   /** Whether to trust `X-Forwarded-For` / `X-Real-IP` on Node runtime (default: false). */

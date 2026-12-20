@@ -54,6 +54,7 @@ export interface AuthProvidersResponse {
   oauthProviders: IdentityProviderMetadata[];
   demoMode: boolean;
   hasOwner: boolean;
+  setupTokenRequired?: boolean;
 }
 
 export interface AuthMeResponse {

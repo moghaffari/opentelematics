@@ -32,6 +32,7 @@ export function AuthGate({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [setupToken, setSetupToken] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const [enrollment, setEnrollment] = useState<MfaEnrollResponse | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -87,6 +88,7 @@ export function AuthGate({
         email: email.trim(),
         password,
         displayName: displayName.trim() || undefined,
+        setupToken: setupToken.trim() || undefined,
       });
       setStoredToken(res.token);
       onAuthUpdated(res.user, false, providers.demoMode);
@@ -352,6 +354,27 @@ export function AuthGate({
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="Fleet Owner"
+                      className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                )}
+
+                {providers.setupTokenRequired && (
+                  <div>
+                    <label
+                      htmlFor="setup-token"
+                      className="block text-xs font-medium text-zinc-300 mb-1"
+                    >
+                      Setup token
+                    </label>
+                    <input
+                      id="setup-token"
+                      type="password"
+                      required
+                      autoComplete="off"
+                      value={setupToken}
+                      onChange={(e) => setSetupToken(e.target.value)}
+                      placeholder="SETUP_TOKEN from your server config"
                       className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>

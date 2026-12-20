@@ -10,7 +10,7 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
 ## Key Features
 
 - **Strictly Read-Only by Design:** Never wakes sleeping vehicles, never sends remote commands, and never mutates car state. Uses read-only Tesla Fleet API OAuth scopes (`openid`, `offline_access`, `user_data`, `vehicle_device_data`, `vehicle_location`) with zero virtual key pairing required. The optional Supercharger receipt sync is off by default; enabling it requests Tesla's `vehicle_charging_cmds` scope, which Tesla requires to read billing history. OpenTelematics only makes `GET` requests with it, but the token itself could be used for charging commands.
-- **Multi-Brand Hexagonal Core (Tesla + Volvo EU Data Act + Smartcar ~40 Brands):** Tesla Fleet API (`@opentelematics/provider-tesla`), Volvo Cars Connected Vehicle & Energy API v2 (`@opentelematics/provider-volvo`), and Smartcar (`@opentelematics/provider-smartcar`) plug in through the same strictly read-only `VehicleProvider` contract. Add more OEMs in a single package (see [docs/PROVIDER_GUIDE.md](./docs/PROVIDER_GUIDE.md)).
+- **Multi-Brand Hexagonal Core (Tesla + Volvo EU Data Act):** Tesla Fleet API (`@opentelematics/provider-tesla`) and Volvo Cars Connected Vehicle & Energy API v2 (`@opentelematics/provider-volvo`) plug in through the same strictly read-only `VehicleProvider` contract. A Smartcar adapter (~40 brands) is included as a tested library, but is **not yet connected** to the app. Add more OEMs in a single package (see [docs/PROVIDER_GUIDE.md](./docs/PROVIDER_GUIDE.md)).
 - **Dual-Runtime ($0 Cloud or Self-Hosted Pi/VPS):** One TypeScript codebase runs on **Cloudflare Workers Free Tier** (D1 + Durable Object SQLite + KV + Cron) and **Node.js 24+ / Docker** (built-in `node:sqlite` WAL, zero native `node-gyp` compilation).
 - **Mandatory MFA + Pluggable SSO:** Default-deny `/api/*` authentication with mandatory **RFC 6238 TOTP MFA** (QR setup + hashed recovery codes), local owner login, and **Google / GitHub OAuth** behind a pluggable `IdentityProvider` (ready for OIDC & SAML 2.0).
 - **Vampire-Drain Safe & API-Cost Governed:** Sleep-aware state machine backs off and stops polling parked vehicles so they sleep normally. Built-in Cost Governor meters every API call, forecasts month-to-date spend against Tesla's monthly credit, and enforces hard budget caps (`Frugal`, `Balanced`, `Detailed`, `Custom`).
@@ -19,7 +19,7 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
 - **Battery Health, Geofences/Tariffs, Alerts, Live SSE, Charts, PATs & Privacy (v1):**
   - Live **Server-Sent Events (`/api/events/stream`)** with sidebar connection indicator and instant snapshot/alert updates.
   - Interactive SVG **Drive Telemetry Charts** (Speed, Elevation, SoC) and **DC/AC Charge Curve Charts** (kW vs. SoC), plus **Battery Health & Vampire Drain** analytics (`HealthView`).
-  - **OpenStreetMap Geofence Circles** with automatic electricity tariff pricing (`PlacesView`) and pluggable Nominatim reverse geocoding.
+  - **OpenStreetMap Geofence Circles** with automatic electricity tariff pricing (`PlacesView`). *(Address lookup via Nominatim is planned; the library code is not yet connected.)*
   - Rule-based **Alerts** with Webhook & `ntfy` notifications (`AlertsView`).
   - **Personal Access Tokens (`ot_pat_*`)** for read-only REST integrations + machine-readable **OpenAPI 3.1 (`/api/openapi.json`, 43 paths)**.
   - **Location Privacy & Retention** (pause GPS logging, prune old raw coordinates), **GPX 1.1** drive exports, full **JSON backups**, **CSV importer**, and persistent **Security Audit Log** (`SettingsView`).
@@ -28,7 +28,7 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
   - **Auto-Tagging Rules & Time-of-Use (TOU) Tariffs:** Rule-based automatic `business`/`private` drive tagging (geofence + weekday + hour window) with batch re-tagging, plus multi-slot TOU electricity pricing (`PlacesView`).
   - **Advanced Trip Analytics:** Multi-leg Road-Trip grouping, Weather × Speed efficiency matrix, and Sentry Mode cost breakdown (`HealthView`).
   - **Maintenance Tracker, TCO & Printable PDF Tax Report:** Odometer & calendar service reminders, maintenance log, EV-vs-ICE gas savings / cost-per-km TCO (`MaintenanceView`), and one-click print/PDF tax export (`TaxReportView`).
-  - **Expiring "On My Way" Share Links & Year in Review:** Privacy-safe expiring live links with automatic home/geofence coordinate fuzzing (`PublicShareView`), plus annual driving stats & Leaflet canvas heatmap (`YearReviewView`).
+  - **Expiring "On My Way" Share Links & Year in Review:** Expiring live links that hide the position near your saved places (add your home under Places first; otherwise it is not hidden) (`PublicShareView`), plus annual driving stats & Leaflet canvas heatmap (`YearReviewView`).
   - **Weekly/Monthly Digests & Solar Charging Correlation:** Scheduled/on-demand telemetry digests via Webhook/`ntfy` (`AlertsView`) and per-session `Solar Share %` tracking (`ChargesView`).
 - **Built-In Simulator Demo (`DEMO_MODE=true`):** Try the full multi-brand UI (Tesla Model Y + Hyundai Ioniq 5) with deterministic drives, charges, and tax reports—no car or API key needed.
 
@@ -102,7 +102,7 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │   │   │   ├── engine/cost-governor.ts    # API call metering, MTD forecasting & budget guardrails
 │   │   │   ├── engine/analytics.ts        # Battery capacity/degradation & vampire drain analytics
 │   │   │   ├── engine/geofence.ts         # Haversine geofence & electricity tariff matching
-│   │   │   ├── engine/geocoder.ts         # Pluggable Nominatim / OSM reverse geocoder with caching
+│   │   │   ├── engine/geocoder.ts         # Nominatim reverse geocoder (library only, not yet connected)
 │   │   │   ├── engine/alerts.ts           # Rule-based alerts evaluator + Webhook / ntfy notifiers
 │   │   │   ├── security/crypto.ts         # Web Crypto AES-256-GCM, PBKDF2-SHA256 & HMAC-SHA256 JWTs
 │   │   │   ├── security/totp.ts           # Pure Web Crypto RFC 6238 TOTP & hashed recovery codes
@@ -131,7 +131,7 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │   │   │   └── pricing.ts                 # PricingModel loader
 │   │   └── tests/                         # Unit + conformance tests
 │   │
-│   ├── provider-smartcar/                 # @opentelematics/provider-smartcar (Read-Only Multi-Brand Aggregator)
+│   ├── provider-smartcar/                 # @opentelematics/provider-smartcar (Library only, not yet connected)
 │   │   ├── src/
 │   │   │   ├── smartcar-provider.ts       # Read-only VehicleProvider covering ~40 OEM brands (validates G3)
 │   │   │   ├── oauth.ts                   # Smartcar OAuth 2.0 read-only helpers
@@ -271,7 +271,7 @@ npx wrangler secret put SESSION_SECRET
 # npx wrangler secret put GITHUB_CLIENT_SECRET
 
 # 6. Deploy!
-npx wrangler deploy
+npx wrangler deploy --env=""
 ```
 
 > **Note:** D1 migrations run automatically on first request. Visit your deployed URL to create the owner account, enroll your TOTP authenticator app, and complete the read-only Tesla Fleet API setup wizard.
@@ -286,7 +286,7 @@ git clone https://github.com/moghaffari/opentelematics.git ~/opentelematics
 cd ~/opentelematics
 ./scripts/install-pi.sh
 ```
-The script installs Docker + Compose (if missing), generates random 256-bit `ENCRYPTION_KEY` and `SESSION_SECRET` values in `.env` (`chmod 600`), and launches the container on port `3000` with persistent SQLite storage in `./data`.
+The script installs Docker + Compose (if missing), generates random 256-bit `ENCRYPTION_KEY` and `SESSION_SECRET` values in `.env` (`chmod 600`), and launches the container on port `3000` with persistent SQLite storage in a Docker volume. It also generates a `SETUP_TOKEN`, which you need to create the owner account.
 
 #### Option B: Standard Docker Compose (VPS / Home Lab)
 ```bash
@@ -302,6 +302,12 @@ Verify health:
 curl http://localhost:3000/api/health
 # {"ok":true,"runtime":"node","demoMode":false,"readOnly":true}
 ```
+
+> **First start:** whoever creates the first owner account controls the installation. Finish setup immediately, or set `SETUP_TOKEN` in `.env` before exposing the server.
+
+> **Upgrading from a `./data` folder:** data now lives in the `opentelematics-data` Docker volume. Copy an old folder across with `docker compose cp ./data/. opentelematics:/data/` while the container is running, then `docker compose restart`.
+
+> **Settings:** [.env.example](./.env.example) documents every option. Behind a reverse proxy set `TRUST_PROXY=true`; for Google/GitHub sign-in set `PUBLIC_BASE_URL` and `ALLOWED_OAUTH_EMAILS`. Demo Mode uses its own database file, so switching it off starts clean.
 
 > **Production Tip:** Place OpenTelematics behind a TLS reverse proxy (Caddy, Nginx, or Cloudflare Tunnel) so HTTPS is enforced for MFA, OAuth callbacks, and Tesla's `/.well-known/appspecific/com.tesla.3p.public-key.pem` endpoint.
 

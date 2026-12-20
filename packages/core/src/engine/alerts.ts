@@ -158,35 +158,61 @@ export function evaluateSnapshotAlerts(input: EvaluateSnapshotAlertsInput): Aler
 
   // 6. API Budget alerts
   if (budgetStatus) {
-    if (budgetStatus.level === 'paused') {
-      pushAlert(
-        'budget_paused',
-        'critical',
-        'API Budget Cap Reached',
-        `Polling paused: MTD spend $${budgetStatus.mtdSpendUsd.toFixed(2)} reached cap $${budgetStatus.monthlyHardCapUsd.toFixed(2)}.`,
-        {
-          providerId: budgetStatus.providerId,
-          mtdSpendUsd: budgetStatus.mtdSpendUsd,
-          monthlyHardCapUsd: budgetStatus.monthlyHardCapUsd,
-        },
-      );
-    } else if (budgetStatus.level === 'warning' || budgetStatus.level === 'degraded') {
-      pushAlert(
-        'budget_warning',
-        'warning',
-        budgetStatus.level === 'degraded' ? 'API Budget Degraded' : 'API Budget Warning',
-        `MTD spend $${budgetStatus.mtdSpendUsd.toFixed(2)} (${budgetStatus.capUtilizationPct.toFixed(0)}% of $${budgetStatus.monthlyHardCapUsd.toFixed(2)} cap; EOM forecast $${budgetStatus.eomProjectedUsd.toFixed(2)}).`,
-        {
-          providerId: budgetStatus.providerId,
-          level: budgetStatus.level,
-          mtdSpendUsd: budgetStatus.mtdSpendUsd,
-          eomProjectedUsd: budgetStatus.eomProjectedUsd,
-        },
-      );
-    }
+    const alert = evaluateBudgetAlert({ vehicleId, budgetStatus, nowMs, idGenerator: nextId });
+    if (alert) alerts.push(alert);
   }
 
   return alerts;
+}
+
+/** Budget alerts need no snapshot: once the cap is reached, no further snapshots are fetched. */
+export function evaluateBudgetAlert(input: {
+  vehicleId: string;
+  budgetStatus: BudgetStatus;
+  nowMs: number;
+  idGenerator?: () => string;
+}): AlertRecord | null {
+  const { vehicleId, budgetStatus, nowMs } = input;
+  const spend = budgetStatus.mtdSpendUsd.toFixed(2);
+  const cap = budgetStatus.monthlyHardCapUsd.toFixed(2);
+  const base = {
+    id: (input.idGenerator ?? defaultId)(),
+    vehicleId,
+    acknowledged: false,
+    acknowledgedAt: null,
+    createdAt: nowMs,
+  };
+
+  if (budgetStatus.level === 'paused') {
+    return {
+      ...base,
+      type: 'budget_paused',
+      severity: 'critical',
+      title: 'API Budget Cap Reached',
+      message: `Polling paused: MTD spend $${spend} reached cap $${cap}.`,
+      metadataJson: JSON.stringify({
+        providerId: budgetStatus.providerId,
+        mtdSpendUsd: budgetStatus.mtdSpendUsd,
+        monthlyHardCapUsd: budgetStatus.monthlyHardCapUsd,
+      }),
+    };
+  }
+  if (budgetStatus.level === 'warning' || budgetStatus.level === 'degraded') {
+    return {
+      ...base,
+      type: 'budget_warning',
+      severity: 'warning',
+      title: budgetStatus.level === 'degraded' ? 'API Budget Degraded' : 'API Budget Warning',
+      message: `MTD spend $${spend} (${budgetStatus.capUtilizationPct.toFixed(0)}% of $${cap} cap; EOM forecast $${budgetStatus.eomProjectedUsd.toFixed(2)}).`,
+      metadataJson: JSON.stringify({
+        providerId: budgetStatus.providerId,
+        level: budgetStatus.level,
+        mtdSpendUsd: budgetStatus.mtdSpendUsd,
+        eomProjectedUsd: budgetStatus.eomProjectedUsd,
+      }),
+    };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

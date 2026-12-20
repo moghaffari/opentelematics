@@ -75,6 +75,12 @@ npx wrangler secret put ENCRYPTION_KEY
 npx wrangler secret put SESSION_SECRET
 ```
 
+Until you create the owner account, anyone who finds the URL could claim it. Either finish setup right after deploying, or require a token of your choice:
+
+```bash
+npx wrangler secret put SETUP_TOKEN
+```
+
 Optional external OAuth providers (mandatory TOTP MFA still applies after OAuth login):
 
 ```bash
@@ -82,6 +88,8 @@ npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put GOOGLE_CLIENT_SECRET
 npx wrangler secret put GITHUB_CLIENT_ID
 npx wrangler secret put GITHUB_CLIENT_SECRET
+# Required for OAuth: comma-separated emails allowed to register. Without it nobody can.
+npx wrangler secret put ALLOWED_OAUTH_EMAILS
 ```
 
 ---
@@ -101,13 +109,15 @@ npm run build -w @opentelematics/web
 npm run check:bundle -w @opentelematics/cloudflare
 
 # 4. Deploy to Cloudflare Workers
-cd apps/cloudflare && npx wrangler deploy
+cd apps/cloudflare && npx wrangler deploy --env=""
 ```
 
-To deploy a public Demo Mode sandbox instead (`DEMO_MODE = "true"`):
+To deploy a separate public Demo Mode sandbox, create its own database and put the ID in the `[env.demo]` section. Keep `routes = []` there: without it, the demo takes over your production domain.
 
 ```bash
-cd apps/cloudflare && npx wrangler deploy --env demo
+cd apps/cloudflare
+npx wrangler d1 create opentelematics-demo
+npx wrangler deploy --env demo
 ```
 
 ---

@@ -18,7 +18,9 @@ import {
   loadPrivacyConfig,
   loadTeslaProviderFromStorage,
   loadVolvoProviderFromStorage,
-  pollVehicleOnce,
+  isDisabledDemoUser,
+  pollVehicleIfDue,
+  runScheduledDigest,
   seedDemoData,
   type ServerDeps,
 } from '@opentelematics/server';
@@ -40,6 +42,7 @@ export interface CloudflareEnv {
   DEMO_MODE?: string;
   ENCRYPTION_KEY?: string;
   SESSION_SECRET?: string;
+  SETUP_TOKEN?: string;
   MFA_ISSUER?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
@@ -222,6 +225,7 @@ async function buildDeps(
     mfaIssuer: env.MFA_ISSUER ?? 'OpenTelematics',
     allowedOAuthEmails,
     publicOrigin: env.PUBLIC_BASE_URL?.trim() || undefined,
+    setupToken: env.SETUP_TOKEN?.trim() || undefined,
   };
 }
 
@@ -266,7 +270,8 @@ async function authorizeWebSocket(
       !ticketClaims ||
       typeof ticketClaims.sub !== 'string' ||
       ticketClaims.purpose !== 'realtime_ticket' ||
-      !ticketClaims.mfaVerified
+      !ticketClaims.mfaVerified ||
+      isDisabledDemoUser(deps.demoMode, ticketClaims.sub)
     ) {
       return {
         ok: false,
@@ -299,7 +304,12 @@ async function authorizeWebSocket(
   if (bearer.startsWith('ot_pat_')) {
     const tokenHash = await hashToken(bearer);
     const pat = await deps.storage.getApiTokenByHash(tokenHash);
-    if (!pat || pat.revokedAt !== null || (pat.expiresAt !== null && pat.expiresAt <= now)) {
+    if (
+      !pat ||
+      pat.revokedAt !== null ||
+      (pat.expiresAt !== null && pat.expiresAt <= now) ||
+      isDisabledDemoUser(deps.demoMode, pat.userId)
+    ) {
       return {
         ok: false,
         response: Response.json(
@@ -334,7 +344,12 @@ async function authorizeWebSocket(
     deps.sessionSecret,
     now,
   );
-  if (!claims || typeof claims.sub !== 'string' || claims.purpose === 'realtime_ticket') {
+  if (
+    !claims ||
+    typeof claims.sub !== 'string' ||
+    claims.purpose === 'realtime_ticket' ||
+    isDisabledDemoUser(deps.demoMode, claims.sub)
+  ) {
     return {
       ok: false,
       response: Response.json(
@@ -482,9 +497,9 @@ export default {
     for (const vehicle of vehicles) {
       if (!vehicle.pollingEnabled) continue;
       try {
-        // Strictly non-waking poll: pollVehicleOnce checks getOnlineState first
-        const result = await pollVehicleOnce(deps, vehicle, { source: 'poll' });
-        if (env.VEHICLE_DO && result.nextPollDelaySec) {
+        // Cron fires every minute; this polls only vehicles that are due, and never wakes them
+        const result = await pollVehicleIfDue(deps, vehicle);
+        if (env.VEHICLE_DO && result?.nextPollDelaySec) {
           const id = env.VEHICLE_DO.idFromName(vehicle.id);
           const stub = env.VEHICLE_DO.get(id);
           await stub.fetch('https://vehicle-do/schedule', {
@@ -513,6 +528,12 @@ export default {
       }
     } catch (err) {
       console.error('[opentelematics] Retention pruning error:', err);
+    }
+
+    try {
+      await runScheduledDigest(deps);
+    } catch (err) {
+      console.error('[opentelematics] Scheduled digest error:', err);
     }
   },
 };

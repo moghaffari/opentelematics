@@ -11,7 +11,11 @@ COPY apps ./apps
 
 RUN npm ci
 RUN npm run build
-RUN if [ -f apps/web/package.json ]; then npm --workspace=@opentelematics/web run build; fi
+RUN npm --workspace=@opentelematics/web run build
+# Keep only what the Node server needs at runtime
+RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
+  && npm ci --omit=dev --workspace=@opentelematics/node \
+  && rm -rf apps/cloudflare apps/web/src
 
 FROM node:24-alpine AS runner
 WORKDIR /app
@@ -22,12 +26,12 @@ ENV HOST=0.0.0.0
 ENV DATA_DIR=/data
 ENV DEMO_MODE=false
 
-COPY --from=builder /app/package.json /app/package-lock.json ./
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/packages ./packages
-COPY --from=builder /app/apps ./apps
+COPY --from=builder --chown=node:node /app/package.json /app/package-lock.json ./
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/packages ./packages
+COPY --from=builder --chown=node:node /app/apps ./apps
 
-RUN mkdir -p /data && chown -R node:node /data /app
+RUN mkdir -p /data && chown node:node /data
 USER node
 
 VOLUME ["/data"]

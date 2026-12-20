@@ -12,7 +12,7 @@
 2. **Hexagonal Architecture (Ports & Adapters):** Core logic depends solely on TypeScript port interfaces (`VehicleProvider`, `StorageAdapter`, `CacheAdapter`, `RealtimePublisher`, `Notifier`). Runtime-specific adapters plug into these ports at composition time.
 3. **Brand-Agnostic Canonical Data Model:** Vehicles, telemetry snapshots, drives, charge sessions, parking sessions, commands, and domain events are modeled around **explicit capabilities** rather than OEM assumptions. Brand-specific extras live in a typed `extensions?: Record<string, unknown>` bag.
 4. **Zero-Native-Compilation Local SQLite:** On Node.js (macOS, Linux, Raspberry Pi ARM64), local storage uses Node 24's built-in `node:sqlite` (`DatabaseSync`) with WAL mode and foreign keys enabled—avoiding `node-gyp` native builds.
-5. **Vampire-Drain Safe & API-Cost Aware:** Polling is governed by a Sleep-Aware State Machine (with parked backoff that stops polling completely) and an API Cost Governor that meters every outbound call and enforces hard monthly caps.
+5. **Vampire-Drain Safe & API-Cost Aware:** Polling is governed by a Sleep-Aware State Machine (with parked backoff that pauses data polling so the car can sleep) and an API Cost Governor that meters every outbound call and enforces hard monthly caps.
 
 ---
 
@@ -146,7 +146,8 @@ stateDiagram-v2
 ```
 
 - **Asleep / Offline:** Only calls the cheap, non-waking `getOnlineState` / `listVehicles` endpoint. Never invokes `vehicle_data` or `wake_up`.
-- **Parked & Online:** Uses an escalating backoff schedule (default: `60s → 120s → 300s → 600s → STOP`). Returning `null` halts `vehicle_data` polling so the vehicle enters deep sleep without vampire drain.
+- **Parked & Online:** Uses an escalating backoff schedule (default: `60s → 120s → 300s → 600s`). After that, `vehicle_data` polling pauses for 20 minutes so the vehicle can fall asleep; only the non-waking online status is checked. If the car is still awake afterwards (for example with Sentry Mode on), one `vehicle_data` check runs per 20-minute window. The online status alone cannot show that an awake car has driven off, so activity inside a window is rebuilt at the next data check: missed distance is taken from the odometer and missed charges from the battery level. Such entries carry a note, have approximate times and no GPS route. Gaps longer than 6 hours (for example, polling disabled) are not rebuilt.
+- **Scheduling:** Both runtimes call `pollVehicleIfDue()`, which persists the next due time and backoff position per vehicle. The Cloudflare cron fires every minute but polls only vehicles that are due, so intervals shorter than a minute are rounded up there.
 - **Driving:** Automatically opens a `Drive` session, records downsampled `Position` points (min 15s or 50m), computes distance (odometer delta or Haversine fallback), duration, energy used (kWh), and efficiency (Wh/km).
 - **Charging:** Automatically opens a `ChargeSession`, tracking start/end SoC, energy added (kWh), max/avg power, AC vs. DC classification, and duration.
 

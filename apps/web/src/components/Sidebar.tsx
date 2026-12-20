@@ -218,6 +218,14 @@ export function Sidebar({
           <LogOut className="w-3.5 h-3.5" />
           Sign Out
         </button>
+        <a
+          href="https://github.com/moghaffari/opentelematics"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block text-center text-[11px] text-zinc-500 hover:text-zinc-300"
+        >
+          Source code (AGPL-3.0)
+        </a>
       </div>
     </div>
   );

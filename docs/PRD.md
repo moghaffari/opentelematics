@@ -4,6 +4,8 @@
 > **Status:** Draft v0.1 · **Owner:** Product · **Date:** 2026-12-19
 > **Initial provider:** Tesla (Fleet API + Fleet Telemetry) · **Built to support:** any OEM or aggregator API
 
+> This is the original planning document, not a list of shipped features. See the [README](../README.md) for what works today.
+
 ---
 
 ## 1. Summary
@@ -66,7 +68,7 @@ What sets it apart from existing tools (TeslaMate, TeslaLogger, and others):
 - **Developer app registration** at developer.tesla.com. Tesla does **partner registration** per region (NA/APAC, EU, China). The app must host its public key at `https://<domain>/.well-known/appspecific/com.tesla.3p.public-key.pem`.
 - **OAuth 2.0 (Authorization Code + PKCE)** through Tesla's auth server, with refresh tokens (`offline_access`).
 - **Read-only scopes** we request (all granular and optional):
-  `openid`, `offline_access`, `user_data`, `vehicle_device_data`, `vehicle_location` *(no `vehicle_cmds`, `vehicle_charging_cmds`, or virtual key pairing required)*.
+  `openid`, `offline_access`, `user_data`, `vehicle_device_data`, `vehicle_location` *(no `vehicle_cmds` or virtual key pairing; `vehicle_charging_cmds` only for the opt-in Supercharger receipt sync)*.
 
 > [!NOTE]
 > **Bring-your-own-app model.** Every self-hoster registers **their own Tesla developer app**, so they get their own monthly credit and their own data relationship with Tesla. The project ships a guided setup wizard for this (§6.1). There is no shared project-wide client ID.
@@ -76,9 +78,9 @@ What sets it apart from existing tools (TeslaMate, TeslaLogger, and others):
 | Channel | What it is | Pricing (Tesla, pay-per-use) | Use in product |
 |---|---|---|---|
 | **Fleet API: `vehicle_data`** | REST snapshot of charge, climate, drive, vehicle state, location, config | ~$1 per 500 requests | Poll mode (default on Cloudflare) |
-| **Fleet API: `wake_up`** | Wakes a sleeping vehicle | ~$1 per 50 requests (most expensive) | Only on explicit user action or command |
+| **Fleet API: `wake_up`** | Wakes a sleeping vehicle | ~$1 per 50 requests (most expensive) | Not used (read-only product) |
 | **Fleet API: `vehicles` / list** | Online/asleep state, metadata | Cheap/free tier of calls | Sleep-aware scheduler heartbeat |
-| **Fleet API: commands** | Charge, climate, locks, trunk, sentry, windows, navigation share, etc. | ~$1 per 1,000 | Remote control |
+| **Fleet API: commands** | Charge, climate, locks, trunk, sentry, windows, navigation share, etc. | ~$1 per 1,000 | Not used (read-only product) |
 | **Fleet Telemetry (streaming)** | Car pushes chosen signals over **mTLS WebSocket** to your server at configurable intervals | ~$1 per 150,000 signals | Stream mode (Pi/VPS, or Cloudflare with a bridge) |
 | **Other endpoints** | Charging history (Supercharger invoices), nearby charging sites, release notes, service data, warranty, options, fleet status, `fleet_telemetry_errors` | Varies | Enrichment |
 | **Energy endpoints** | Powerwall / Solar `live_status`, history, backup reserve, operation mode | Varies | Phase 3: home-energy correlation |
@@ -101,7 +103,7 @@ Priority uses **MoSCoW**. Phase: **MVP** → **v1** → **v2+**.
 |---|---|---|---|
 | ON-1 | **Setup wizard**: pick a deployment target, create the Tesla developer app (step-by-step with screenshots), generate a keypair, auto-serve the `.well-known` public key, run partner registration, then OAuth login | Must | MVP |
 | ON-2 | Region auto-detection (NA/EU/CN Fleet API base URLs) | Must | MVP |
-| ON-3 | Virtual key pairing flow (QR code / deep link to `tesla.com/_ak/...`) and pairing-status check | Must | MVP |
+| ON-3 | ~~Virtual key pairing flow~~ Dropped: not needed for read-only access | Won't | n/a |
 | ON-4 | Scope selection with plain-language explanations ("Location: needed for drive maps") | Should | MVP |
 | ON-5 | One-click deploy: "Deploy to Cloudflare" button, `docker compose up`, Pi image / install script | Must | MVP |
 | ON-6 | Import from **TeslaMate** (Postgres dump) and TeslaFi CSV | Should | v1 |
@@ -114,7 +116,7 @@ Priority uses **MoSCoW**. Phase: **MVP** → **v1** → **v2+**.
 | LV-3 | Tire pressure (TPMS), door/window/trunk/frunk open state, software version, pending update | Should | MVP |
 | LV-4 | Real-time updates through WebSocket/SSE (Durable Object on CF, native WS on Node) | Should | v1 |
 | LV-5 | Multi-vehicle overview grid, mixed brands | Must | v1 |
-| LV-6 | Data freshness indicator plus a "refresh now (may wake car, costs ~$0.02)" button that shows the cost | Must | MVP |
+| LV-6 | Data freshness indicator plus a "refresh now" button (never wakes the car) | Must | MVP |
 
 ### 6.3 Drive Logging
 | ID | Feature | Priority | Phase |
@@ -154,7 +156,7 @@ OpenTelematics is **read-only** and does not send write/control commands to vehi
 | AL-1 | Notification channels: Web Push, email, Telegram, ntfy, Pushover, generic webhook | Must (Push + 1 other) | v1 |
 | AL-2 | Built-in alerts: car left unlocked, window/trunk open while parked, charging stopped unexpectedly, charge complete, SoC below threshold, TPMS warning, software update available, sentry event | Must | v1 |
 | AL-3 | Geofences (home, work) with enter/exit triggers; label charge and drive locations | Should | v1 |
-| AL-4 | Simple rule engine: *if* [event/condition] *then* [command/notify], e.g. "If arriving home and SoC < 50% → set charge limit 80%" | Could | v2 |
+| AL-4 | Simple rule engine: *if* [event/condition] *then* notify, e.g. "If arriving home and SoC < 50% → remind me to plug in" | Could | v2 |
 | AL-5 | **API budget alerts**: projected monthly cost > X, approaching billing limit, streaming config removed by Tesla | Must | MVP |
 
 ### 6.8 API Budget & Cost Governor (key differentiator)
@@ -293,7 +295,7 @@ States: `asleep → online/parked → driving → parked`, and `parked ↔ charg
 
 | Profile | Driving | Charging | Parked/online | Est. `vehicle_data` calls/mo | Est. Tesla cost/mo |
 |---|---|---|---|---|---|
-| **Frugal** (default) | every 2 min | every 5 min | backoff then stop | ~2,500–4,000 | ~$5–8 (within the ~$10 credit) |
+| **Frugal** (default) | every 2 min | every 5 min | backoff, then once per 20 min while awake | ~2,500–4,000 | ~$5–8 (within the ~$10 credit) |
 | **Balanced** | every 1 min | every 2 min | backoff | ~5,000–7,000 | ~$10–14 |
 | **Detailed** | every 30 s | every 1 min | backoff | ~10,000+ | $20+ → use **stream mode** instead |
 
@@ -335,7 +337,7 @@ The stream-mode estimate assumes ~15 signals at 10–30 s intervals while drivin
 ```mermaid
 flowchart LR
   M0["M0: Foundations<br/>core model, provider interface, storage adapters, simulator"] --> MVP
-  MVP["MVP<br/>Tesla poll mode, CF + Docker, dashboard, drives, charges, commands, cost governor"] --> V1
+  MVP["MVP<br/>Tesla poll mode, CF + Docker, dashboard, drives, charges, cost governor"] --> V1
   V1["v1<br/>streaming (Pi/VPS + bridge), alerts, geofences, MQTT/HA, cost tracking, battery health, TeslaMate import, sharing"] --> V2
   V2["v2+<br/>2nd provider (Smartcar), smart/solar charging, rule engine, energy, logbook exports"]
 ```
@@ -355,10 +357,9 @@ flowchart LR
 |---|---|---|
 | Tesla changes pricing or terms, or revokes access for open-source apps | High | BYO developer app per user. Versioned pricing config. Support third-party relays as alternative providers. |
 | Fleet Telemetry can't run on Workers (mTLS/L4) | Medium | Poll mode default on CF. Optional bridge. Clear docs. |
-| Vehicle Command Protocol is complex to implement in TS | Medium | Port from Tesla's open-source Go SDK, with a `tesla-http-proxy` fallback on Pi/VPS. Early spike in M0. |
 | Cloudflare free-tier limits change | Medium | Storage adapter abstraction. Downsampling knobs. Paid plan ($5) documented as an upgrade path. |
 | D1 write quota exhausted by streaming | Medium | Batching in the bridge. Downsampling. Per-vehicle DO buffers flushed in bulk. |
-| Users accidentally overspend | High (trust) | Cost governor hard caps (BG-4). Conservative defaults. Show the $ cost of every wake action. |
+| Users accidentally overspend | High (trust) | Cost governor hard caps (BG-4). Conservative defaults. |
 | Location data leak | High | Encryption, auth by default, no public mode, security review before v1. |
 | Multi-brand abstraction leaks Tesla-isms | Medium | Design the canonical model against 2–3 OEM API docs now. Build the second provider early (v2). |
 

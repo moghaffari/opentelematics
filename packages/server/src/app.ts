@@ -4,10 +4,7 @@ import {
   DEFAULT_ALERT_CONFIG,
   DEFAULT_TESLA_PRICING,
   IdentityProviderRegistry,
-  NtfyNotifier,
   VehicleStateMachine,
-  WebhookNotifier,
-  buildTelemetryDigest,
   buildTotpUri,
   computeEfficiencyMatrix,
   computeSentryCostReport,
@@ -78,6 +75,14 @@ import { formatChargesCsv, formatDrivesCsv, formatTaxReportCsv } from './csv.js'
 import { seedDemoData } from './demo-seed.js';
 import { EventHub } from './events.js';
 import { OPENAPI_SPEC } from './openapi.js';
+import { DEMO_USER_ID, hasRealOwner, isDisabledDemoUser, releaseDemoOwnerSlot } from './demo-user.js';
+import {
+  DIGEST_CONFIG_SETTING_KEY,
+  loadDigestConfig,
+  markDigestSent,
+  sendDigest,
+} from './digests.js';
+import { NTFY_TOPIC_RE, deliverNotification } from './notifications.js';
 import {
   ALERT_CONFIG_SETTING_KEY,
   BUDGET_CONFIG_SETTING_KEY,
@@ -135,12 +140,6 @@ const VALID_MAINTENANCE_CATEGORIES: ReadonlySet<string> = new Set([
   'insurance',
   'other',
 ]);
-const DIGEST_CONFIG_SETTING_KEY = 'digests.config';
-const DEFAULT_DIGEST_CONFIG: DigestConfig = {
-  enabled: false,
-  cadence: 'weekly',
-  lastSentAt: null,
-};
 
 function bytesToHex(bytes: Uint8Array): string {
   let hex = '';
@@ -158,7 +157,6 @@ const ALLOWED_RECEIPT_MIMES: ReadonlySet<string> = new Set([
 const MAX_RECEIPT_DATA_BYTES = 2_800_000;
 const DATA_URI_RECEIPT_RE =
   /^data:(image\/(?:png|jpeg|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/;
-const NTFY_TOPIC_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const TESLA_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_PAT_TTL_DAYS = 365;
 const PAT_TOUCH_THROTTLE_MS = 60_000;
@@ -296,7 +294,7 @@ function toUserView(user: User): AuthUserView {
 
 function createDemoUserView(now: number): AuthUserView {
   return {
-    id: 'demo-owner',
+    id: DEMO_USER_ID,
     email: 'demo@opentelematics.local',
     displayName: 'Demo Owner',
     role: 'owner',
@@ -336,7 +334,9 @@ function getClientIp(
     const realIp = c.req.header('X-Real-IP') ?? c.req.header('x-real-ip');
     if (realIp) return realIp.trim();
   }
-  return 'local';
+  // @hono/node-server exposes the raw request, so direct clients are limited individually
+  const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
+  return env?.incoming?.socket?.remoteAddress ?? 'local';
 }
 
 function parseTimestampParam(raw: string | undefined): number | undefined {
@@ -599,7 +599,8 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
         !ticketClaims ||
         typeof ticketClaims.sub !== 'string' ||
         ticketClaims.purpose !== 'realtime_ticket' ||
-        !ticketClaims.mfaVerified
+        !ticketClaims.mfaVerified ||
+        isDisabledDemoUser(demoMode, ticketClaims.sub)
       ) {
         return c.json(
           { error: 'UNAUTHORIZED', message: 'Invalid or expired realtime ticket' },
@@ -644,7 +645,12 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       const now = nowFn();
       const tokenHash = await hashToken(token);
       const pat = await deps.storage.getApiTokenByHash(tokenHash);
-      if (!pat || pat.revokedAt !== null || (pat.expiresAt !== null && pat.expiresAt <= now)) {
+      if (
+        !pat ||
+        pat.revokedAt !== null ||
+        (pat.expiresAt !== null && pat.expiresAt <= now) ||
+        isDisabledDemoUser(demoMode, pat.userId)
+      ) {
         return c.json(
           { error: 'UNAUTHORIZED', message: 'Invalid, revoked, or expired personal access token' },
           401,
@@ -695,7 +701,12 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       deps.sessionSecret,
       now,
     );
-    if (!claims || typeof claims.sub !== 'string' || claims.purpose === 'realtime_ticket') {
+    if (
+      !claims ||
+      typeof claims.sub !== 'string' ||
+      claims.purpose === 'realtime_ticket' ||
+      isDisabledDemoUser(demoMode, claims.sub)
+    ) {
       return c.json(
         { error: 'UNAUTHORIZED', message: 'Invalid or expired session token' },
         401,
@@ -775,13 +786,13 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
   // ---------------------------------------------------------------------------
 
   app.get('/api/auth/providers', async (c) => {
-    const users = await deps.storage.listUsers();
-    const hasOwner = users.some((u) => u.role === 'owner');
+    const hasOwner = await hasRealOwner(deps);
     return c.json({
       localEnabled: true,
       oauthProviders: identityProviders.listPublicMetadata(),
       demoMode,
       hasOwner,
+      setupTokenRequired: !hasOwner && Boolean(deps.setupToken),
     });
   });
 
@@ -804,7 +815,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
         role: 'owner',
         passwordHash: null,
         authProvider: 'demo',
-        authSubject: 'demo-owner',
+        authSubject: DEMO_USER_ID,
         mfaEnabled: true,
         mfaSecretEncrypted: null,
         mfaRecoveryHashesJson: null,
@@ -840,8 +851,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
   });
 
   app.post('/api/auth/setup', async (c) => {
-    const existingUsers = await deps.storage.listUsers();
-    if (existingUsers.some((u) => u.role === 'owner')) {
+    if (await hasRealOwner(deps)) {
       return c.json(
         { error: 'OWNER_EXISTS', message: 'An owner account has already been configured' },
         409,
@@ -852,7 +862,19 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       email?: string;
       password?: string;
       displayName?: string;
+      setupToken?: string;
     } | null;
+
+    if (deps.setupToken) {
+      const supplied = typeof body?.setupToken === 'string' ? body.setupToken.trim() : '';
+      // Comparing hashes keeps the check independent of how many characters match
+      if ((await hashToken(supplied)) !== (await hashToken(deps.setupToken))) {
+        return c.json(
+          { error: 'INVALID_SETUP_TOKEN', message: 'A valid setup token is required' },
+          403,
+        );
+      }
+    }
 
     const email = body?.email?.trim().toLowerCase();
     const password = body?.password;
@@ -885,7 +907,19 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       updatedAt: now,
     };
 
-    await deps.storage.createUser(user);
+    await releaseDemoOwnerSlot(deps, now);
+    try {
+      await deps.storage.createUser(user);
+    } catch (err) {
+      // A concurrent setup won the single-owner unique index
+      if (await hasRealOwner(deps)) {
+        return c.json(
+          { error: 'OWNER_EXISTS', message: 'An owner account has already been configured' },
+          409,
+        );
+      }
+      throw err;
+    }
     await recordAudit(c, 'auth.setup', `user:${user.id}`, `Owner created (${user.email})`, {
       id: user.id,
       email: user.email,
@@ -1076,8 +1110,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
         );
       }
 
-      const existingUsers = await deps.storage.listUsers();
-      const hasOwner = existingUsers.some((u) => u.role === 'owner');
+      const hasOwner = await hasRealOwner(deps);
       user = {
         id: crypto.randomUUID(),
         email: normalizedEmail,
@@ -1092,6 +1125,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
         createdAt: now,
         updatedAt: now,
       };
+      if (!hasOwner) await releaseDemoOwnerSlot(deps, now);
       await deps.storage.createUser(user);
     }
 
@@ -1293,7 +1327,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
     const userId = c.get('userId')!;
     const mfaVerified = Boolean(c.get('mfaVerified'));
 
-    if (demoMode && userId === 'demo-owner') {
+    if (demoMode && userId === DEMO_USER_ID) {
       return c.json({
         user: createDemoUserView(nowFn()),
         mfaVerified,
@@ -3089,7 +3123,7 @@ function validateOnboardingRedirectUri(
   // Geofences & Per-Location Tariffs
   // ---------------------------------------------------------------------------
 
-  app.get('/api/geofences', requireAuthorized(), async (c) => {
+  app.get('/api/geofences', requireAuthorized(), requirePatScope('read:drives'), async (c) => {
     const geofences = await deps.storage.listGeofences();
     return c.json({ geofences });
   });
@@ -3383,48 +3417,12 @@ function validateOnboardingRedirectUri(
     await deps.storage.insertAlert(alert);
     eventHub.emit({ type: 'alert', alert, timestamp: alert.createdAt });
 
-    if (demoMode) {
-      // [HIGH-01] Never issue outbound SSRF-prone requests from public Demo Mode
-      await recordAudit(c, 'alerts.test', `alert:${alert.id}`, 'Delivered: simulated (demoMode)');
-      return c.json({ ok: true, alert, delivered: ['simulated'] });
-    }
-
-    const delivered: string[] = [];
-    const payload = {
+    const delivered = await deliverNotification(resolvedDeps, config, {
       title: alert.title,
       body: alert.message,
       severity: alert.severity,
       code: 'test_alert',
-    };
-
-    if (config.webhookUrl) {
-      try {
-        validateOutboundUrl(config.webhookUrl);
-        const notifier = new WebhookNotifier({ url: config.webhookUrl, fetchImpl });
-        await notifier.send(payload);
-        delivered.push('webhook');
-      } catch {
-        // Swallow network/validation errors cleanly for test endpoint
-      }
-    }
-
-    if (config.ntfyTopic && NTFY_TOPIC_RE.test(config.ntfyTopic)) {
-      try {
-        if (config.ntfyUrl) {
-          validateOutboundUrl(config.ntfyUrl, { allowQuery: false });
-        }
-        const notifier = new NtfyNotifier({
-          baseUrl: config.ntfyUrl,
-          topic: config.ntfyTopic,
-          fetchImpl,
-        });
-        await notifier.send(payload);
-        delivered.push('ntfy');
-      } catch {
-        // Swallow network/validation errors cleanly for test endpoint
-      }
-    }
-
+    });
     await recordAudit(c, 'alerts.test', `alert:${alert.id}`, `Delivered: ${delivered.join(',') || 'in-app'}`);
     return c.json({ ok: true, alert, delivered });
   });
@@ -4464,23 +4462,8 @@ function validateOnboardingRedirectUri(
   // WP-24: Weekly/Monthly Digests & Solar Charging Correlation
   // ---------------------------------------------------------------------------
 
-  async function loadDigestConfig(): Promise<DigestConfig> {
-    const setting = await deps.storage.getSetting(DIGEST_CONFIG_SETTING_KEY);
-    if (!setting) return { ...DEFAULT_DIGEST_CONFIG };
-    try {
-      const parsed = JSON.parse(setting.valueJson) as Partial<DigestConfig>;
-      return {
-        enabled: Boolean(parsed.enabled),
-        cadence: parsed.cadence === 'monthly' ? 'monthly' : 'weekly',
-        lastSentAt: typeof parsed.lastSentAt === 'number' ? parsed.lastSentAt : null,
-      };
-    } catch {
-      return { ...DEFAULT_DIGEST_CONFIG };
-    }
-  }
-
   app.get('/api/digests/config', requireAuthorized(['owner']), async (c) => {
-    const config = await loadDigestConfig();
+    const config = await loadDigestConfig(deps);
     return c.json({ config });
   });
 
@@ -4490,7 +4473,7 @@ function validateOnboardingRedirectUri(
       return c.json({ error: 'INVALID_BODY', message: 'JSON body required' }, 400);
     }
 
-    const current = await loadDigestConfig();
+    const current = await loadDigestConfig(deps);
     const updated: DigestConfig = {
       enabled: typeof body.enabled === 'boolean' ? body.enabled : current.enabled,
       cadence:
@@ -4517,74 +4500,9 @@ function validateOnboardingRedirectUri(
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.json({ error: 'RATE_LIMITED', message: 'Too many digest requests' }, 429);
     }
-    const config = await loadDigestConfig();
-    const days = config.cadence === 'monthly' ? 30 : 7;
-    const fromMs = now - days * 86_400_000;
-    const periodLabel = config.cadence === 'monthly' ? 'Monthly (30d)' : 'Weekly (7d)';
-
-    const vehicles = await deps.storage.listVehicles();
-    const digests = [];
-
-    for (const vehicle of vehicles) {
-      const [drives, charges] = await Promise.all([
-        deps.storage.listDrives(vehicle.id, { from: fromMs, to: now, limit: 10_000 }),
-        deps.storage.listChargeSessions(vehicle.id, { from: fromMs, to: now, limit: 10_000 }),
-      ]);
-      const currency = charges.find((ch) => ch.currency)?.currency ?? 'EUR';
-      const digest = buildTelemetryDigest({
-        vehicle,
-        periodLabel,
-        drives,
-        charges,
-        currency,
-      });
-      digests.push({ vehicleId: vehicle.id, ...digest });
-    }
-
-    const delivered: string[] = [];
-    if (demoMode) {
-      delivered.push('simulated');
-    } else {
-      const alertCfg = await loadAlertConfig(resolvedDeps);
-      const summaryBody =
-        digests.map((d) => `${d.title}: ${d.message}`).join('\n') || 'No vehicles found.';
-      const payload = {
-        title: `OpenTelematics ${periodLabel} Digest`,
-        body: summaryBody,
-        severity: 'info' as const,
-        code: 'telemetry_digest',
-      };
-
-      if (alertCfg.webhookUrl) {
-        try {
-          validateOutboundUrl(alertCfg.webhookUrl);
-          const notifier = new WebhookNotifier({ url: alertCfg.webhookUrl, fetchImpl });
-          await notifier.send(payload);
-          delivered.push('webhook');
-        } catch {
-          // Swallow network errors cleanly
-        }
-      }
-      if (alertCfg.ntfyTopic && NTFY_TOPIC_RE.test(alertCfg.ntfyTopic)) {
-        try {
-          if (alertCfg.ntfyUrl) {
-            validateOutboundUrl(alertCfg.ntfyUrl, { allowQuery: false });
-          }
-          const notifier = new NtfyNotifier({
-            baseUrl: alertCfg.ntfyUrl,
-            topic: alertCfg.ntfyTopic,
-            fetchImpl,
-          });
-          await notifier.send(payload);
-          delivered.push('ntfy');
-        } catch {
-          // Swallow network errors cleanly
-        }
-      }
-    }
-
-    const updatedConfig: DigestConfig = { ...config, lastSentAt: now };
-    await deps.storage.setSetting(DIGEST_CONFIG_SETTING_KEY, JSON.stringify(updatedConfig), now);
+    const config = await loadDigestConfig(deps);
+    const { digests, delivered } = await sendDigest(resolvedDeps, config, now);
+    await markDigestSent(deps, now);
     await recordAudit(
       c,
       'digest.send',

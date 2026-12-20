@@ -16,10 +16,19 @@ services:
       # Required unless DEMO_MODE=true; generate each with: openssl rand -hex 32
       ENCRYPTION_KEY: "${ENCRYPTION_KEY:-}"
       SESSION_SECRET: "${SESSION_SECRET:-}"
+      POLL_INTERVAL_SEC: "${POLL_INTERVAL_SEC:-30}"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      TRUST_PROXY: "${TRUST_PROXY:-false}"
+      SETUP_TOKEN: "${SETUP_TOKEN:-}"
+      ALLOWED_OAUTH_EMAILS: "${ALLOWED_OAUTH_EMAILS:-}"
       MFA_ISSUER: "${MFA_ISSUER:-OpenTelematics}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
       GITHUB_CLIENT_ID: "${GITHUB_CLIENT_ID:-}"
       GITHUB_CLIENT_SECRET: "${GITHUB_CLIENT_SECRET:-}"
     volumes:
-      - ./data:/data
+      # A named volume is writable by the container's non-root user on every host
+      - opentelematics-data:/data
+
+volumes:
+  opentelematics-data:

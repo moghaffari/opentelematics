@@ -15,6 +15,38 @@ import { POLLING_PRESETS } from './cost-governor.js';
 
 const EARTH_RADIUS_M = 6_371_000;
 
+/** Longer gaps (polling disabled, budget paused) may span many trips, so nothing is rebuilt. */
+const MAX_RECONSTRUCT_GAP_MS = 6 * 60 * 60_000;
+/** A parked battery can drift up by a point as it warms; a real charge adds more. */
+const MIN_RECONSTRUCT_SOC_GAIN = 2;
+const RECONSTRUCTED_DRIVE_NOTE =
+  'Reconstructed from odometer readings: the drive happened between two checks, so its times are approximate and it has no route.';
+const RECONSTRUCTED_CHARGE_NOTE =
+  'Reconstructed from battery readings: the charge happened between two checks, so its times are approximate.';
+
+/** Distance between two odometer readings, or 0 when a parked car may only have rounded up. */
+function odometerGainKm(
+  before: number | undefined,
+  after: number | undefined,
+  isDriving: boolean,
+): number {
+  if (before === undefined || after === undefined) return 0;
+  const gain = after - before;
+  if (isDriving) return Math.max(0, gain);
+  // Some brands report whole kilometres, where a single step can be a late rounding update
+  const minimum = Number.isInteger(before) && Number.isInteger(after) ? 2 : 0.5;
+  return gain >= minimum ? gain : 0;
+}
+
+/** What changed while the vehicle was not being observed. */
+interface UnobservedActivity {
+  before: CanonicalSnapshot;
+  /** Latest moment the vehicle is known to have still been parked. */
+  since: number;
+  distanceKm: number;
+  socGain: number;
+}
+
 /**
  * Computes great-circle distance in meters between two WGS84 coordinates.
  */
@@ -343,6 +375,8 @@ export class VehicleStateMachine {
       this.machine.asleepSince = null;
     }
 
+    const unobserved = this.findUnobservedActivity(snapshot, nextState === 'driving');
+
     this.machine.onlineState = snapshot.onlineState;
     this.machine.lastSnapshot = snapshot;
     this.machine.lastUpdatedAt = timestamp;
@@ -354,6 +388,16 @@ export class VehicleStateMachine {
     if (nextState !== 'charging' && this.machine.activeCharge) {
       this.closeActiveCharge(timestamp, snapshot, chargesToSave, events);
     }
+    if (unobserved && unobserved.distanceKm > 0) {
+      // The car left its spot: end that parking session with the readings from before the gap
+      this.closeActiveParking(unobserved.since, unobserved.before, parkingsToSave, events);
+      if (nextState !== 'driving') {
+        this.reconstructDrive(unobserved, snapshot, drivesToSave, events);
+      }
+    }
+    if (unobserved && unobserved.socGain >= MIN_RECONSTRUCT_SOC_GAIN && nextState !== 'charging') {
+      this.reconstructCharge(unobserved, snapshot, chargesToSave, events);
+    }
     if ((nextState === 'driving' || nextState === 'charging') && this.machine.activeParking) {
       this.closeActiveParking(timestamp, snapshot, parkingsToSave, events);
     }
@@ -364,7 +408,7 @@ export class VehicleStateMachine {
       this.machine.parkedPollAttempt = 0;
 
       if (!this.machine.activeDrive) {
-        this.openDrive(snapshot, drivesToSave, events);
+        this.openDrive(snapshot, drivesToSave, events, unobserved);
       } else {
         this.updateActiveDrive(snapshot, drivesToSave);
       }
@@ -429,27 +473,168 @@ export class VehicleStateMachine {
     };
   }
 
-  private openDrive(
+  private findUnobservedActivity(
+    snapshot: CanonicalSnapshot,
+    isDriving: boolean,
+  ): UnobservedActivity | null {
+    const { lastSnapshot: before, activeDrive, activeCharge, state, lastUpdatedAt } = this.machine;
+    if (!before || activeDrive || activeCharge || snapshot.onlineState !== 'online') return null;
+
+    // While asleep, every status check proves the car was still parked
+    const since =
+      state === 'asleep' && lastUpdatedAt !== null
+        ? Math.max(before.timestamp, lastUpdatedAt)
+        : before.timestamp;
+    const gapMs = snapshot.timestamp - since;
+    if (gapMs <= 0 || gapMs > MAX_RECONSTRUCT_GAP_MS) return null;
+
+    return {
+      before,
+      since,
+      distanceKm: odometerGainKm(
+        before.drive?.odometerKm,
+        snapshot.drive?.odometerKm,
+        isDriving,
+      ),
+      socGain: (snapshot.battery?.soc ?? 0) - (before.battery?.soc ?? Number.POSITIVE_INFINITY),
+    };
+  }
+
+  /** Records a whole drive that started and ended between two snapshots. */
+  private reconstructDrive(
+    { before, since, distanceKm, socGain }: UnobservedActivity,
     snapshot: CanonicalSnapshot,
     drivesToSave: Drive[],
     events: DomainEvent[],
   ): void {
+    const startSoc = before.battery?.soc ?? null;
+    const endSoc = snapshot.battery?.soc ?? null;
+    const capacityKwh = snapshot.battery?.capacityKwh ?? this.machine.nominalBatteryCapacityKwh;
+    // A charge in the same gap hides how much the drive itself used
+    const energyUsedKwh =
+      startSoc !== null && endSoc !== null && capacityKwh && socGain <= 0
+        ? Number((((startSoc - endSoc) / 100) * capacityKwh).toFixed(3))
+        : null;
+
+    const drive: Drive = {
+      id: this.generateId(),
+      vehicleId: this.machine.vehicleId,
+      startedAt: since,
+      endedAt: snapshot.timestamp,
+      status: 'completed',
+      startLatitude: before.location?.latitude ?? null,
+      startLongitude: before.location?.longitude ?? null,
+      endLatitude: snapshot.location?.latitude ?? null,
+      endLongitude: snapshot.location?.longitude ?? null,
+      startOdometerKm: before.drive?.odometerKm ?? null,
+      endOdometerKm: snapshot.drive?.odometerKm ?? null,
+      distanceKm: Number(distanceKm.toFixed(3)),
+      durationSec: Math.round((snapshot.timestamp - since) / 1000),
+      startSoc,
+      endSoc,
+      energyUsedKwh,
+      efficiencyWhPerKm:
+        energyUsedKwh !== null ? Number(((energyUsedKwh * 1000) / distanceKm).toFixed(1)) : null,
+      maxSpeedKmh: null,
+      avgSpeedKmh: null,
+      outsideTempAvgC: snapshot.climate?.outsideTempC ?? null,
+      tag: 'untagged',
+      notes: RECONSTRUCTED_DRIVE_NOTE,
+      createdAt: snapshot.timestamp,
+      updatedAt: snapshot.timestamp,
+    };
+    drivesToSave.push(drive);
+    events.push({
+      type: 'drive_completed',
+      vehicleId: this.machine.vehicleId,
+      drive,
+      timestamp: snapshot.timestamp,
+    });
+  }
+
+  /** Records a whole charge that started and ended between two snapshots. */
+  private reconstructCharge(
+    { before, since, distanceKm, socGain }: UnobservedActivity,
+    snapshot: CanonicalSnapshot,
+    chargesToSave: ChargeSession[],
+    events: DomainEvent[],
+  ): void {
+    const reported = snapshot.charging?.energyAddedKwh ?? 0;
+    const capacityKwh = snapshot.battery?.capacityKwh ?? this.machine.nominalBatteryCapacityKwh;
+    // Cars keep reporting the last session's energy, so an unchanged value is not this charge
+    const energyAddedKwh =
+      reported > 0 && reported !== before.charging?.energyAddedKwh
+        ? reported
+        : capacityKwh
+          ? Number(((socGain / 100) * capacityKwh).toFixed(3))
+          : 0;
+    if (energyAddedKwh <= 0) return;
+
+    const stayedPut = distanceKm === 0;
+    const chargeSession: ChargeSession = {
+      id: this.generateId(),
+      vehicleId: this.machine.vehicleId,
+      startedAt: since,
+      endedAt: snapshot.timestamp,
+      status: 'completed',
+      latitude: stayedPut ? (snapshot.location?.latitude ?? null) : null,
+      longitude: stayedPut ? (snapshot.location?.longitude ?? null) : null,
+      startSoc: stayedPut ? (before.battery?.soc ?? null) : null,
+      endSoc: snapshot.battery?.soc ?? null,
+      energyAddedKwh,
+      energyUsedKwh: null,
+      maxPowerKw: 0,
+      avgPowerKw: null,
+      chargerType: 'unknown',
+      durationSec: Math.round((snapshot.timestamp - since) / 1000),
+      cost: null,
+      currency: null,
+      tariffName: null,
+      tag: 'untagged',
+      notes: RECONSTRUCTED_CHARGE_NOTE,
+      invoiceNumber: null,
+      receiptFilename: null,
+      receiptMimeType: null,
+      receiptData: null,
+      createdAt: snapshot.timestamp,
+      updatedAt: snapshot.timestamp,
+    };
+    chargesToSave.push(chargeSession);
+    events.push({
+      type: 'charge_completed',
+      vehicleId: this.machine.vehicleId,
+      chargeSession,
+      timestamp: snapshot.timestamp,
+    });
+  }
+
+  private openDrive(
+    snapshot: CanonicalSnapshot,
+    drivesToSave: Drive[],
+    events: DomainEvent[],
+    unobserved: UnobservedActivity | null,
+  ): void {
     const id = this.generateId();
+    // The drive began before this snapshot: count it from where the car was last seen parked
+    const start = unobserved && unobserved.distanceKm > 0 ? unobserved.before : snapshot;
+    const startedAt = start === snapshot ? snapshot.timestamp : unobserved!.since;
+    const startSoc =
+      unobserved && unobserved.socGain > 0 ? snapshot.battery?.soc : start.battery?.soc;
     const drive: Drive = {
       id,
       vehicleId: this.machine.vehicleId,
-      startedAt: snapshot.timestamp,
+      startedAt,
       endedAt: null,
       status: 'in_progress',
-      startLatitude: snapshot.location?.latitude ?? null,
-      startLongitude: snapshot.location?.longitude ?? null,
+      startLatitude: start.location?.latitude ?? null,
+      startLongitude: start.location?.longitude ?? null,
       endLatitude: snapshot.location?.latitude ?? null,
       endLongitude: snapshot.location?.longitude ?? null,
-      startOdometerKm: snapshot.drive?.odometerKm ?? null,
+      startOdometerKm: start.drive?.odometerKm ?? null,
       endOdometerKm: snapshot.drive?.odometerKm ?? null,
-      distanceKm: 0,
-      durationSec: 0,
-      startSoc: snapshot.battery?.soc ?? null,
+      distanceKm: start === snapshot ? 0 : Number(unobserved!.distanceKm.toFixed(3)),
+      durationSec: Math.round((snapshot.timestamp - startedAt) / 1000),
+      startSoc: startSoc ?? null,
       endSoc: snapshot.battery?.soc ?? null,
       energyUsedKwh: null,
       efficiencyWhPerKm: null,
