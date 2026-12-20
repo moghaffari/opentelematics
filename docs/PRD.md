@@ -1,10 +1,74 @@
 # PRD: Open Vehicle Telemetry Platform
 
-> **Working name:** `OpenTelematics` (placeholder, final name TBD)
-> **Status:** Draft v0.1 · **Owner:** Product · **Date:** 2026-12-19
+> **Name:** `OpenTelematics`
+> **Status:** v0.3 · **Owner:** Product · **Last updated:** 2026-12-20
 > **Initial provider:** Tesla (Fleet API + Fleet Telemetry) · **Built to support:** any OEM or aggregator API
 
-> This is the original planning document, not a list of shipped features. See the [README](../README.md) for what works today.
+> Sections 1–13 describe the goals and plan. [Implementation status](#implementation-status) shows what exists today.
+
+---
+
+## Implementation Status
+
+Checked against the code on 2026-12-20. IDs refer to the feature tables in §6. "Shipped" means the feature is built in and covered by tests or a manual check with simulated cars; the real-car exit criteria in §11 are tracked separately.
+
+### Shipped
+
+| Area | Features |
+|---|---|
+| Dashboard | LV-1 vehicle card, LV-2 live map, LV-3 tires, closures and software, LV-6 freshness and refresh |
+| Drives | DR-2 route maps, DR-5 trip logbook with tax cost matching, DR-6 temperature and speed analytics |
+| Charging | CH-1 session detection, CH-2 costs, tariffs and receipts, CH-3 charge curve |
+| Health | BH-4 mileage statistics |
+| API budget | BG-1 metering, BG-2 forecast, BG-3 polling profiles and custom intervals, BG-4 slow-down and hard cap |
+| API | DI-1 REST API with OpenAPI spec and access tokens |
+| Security | SE-1 sign-in with mandatory MFA, SE-2 encrypted tokens, SE-4 location privacy, SE-5 audit log |
+| Beyond the original plan | Auto-tagging rules, maintenance tracker and running costs, expiring share links, year in review, weekly and monthly digests, vehicle names and colors |
+
+### Partly done
+
+| ID | Works today | Still missing |
+|---|---|---|
+| ON-1 | Wizard for keys, partner registration and OAuth | Choosing a deployment target, screenshots |
+| ON-2 | Region picked by hand; detection code exists but is not connected | Automatic detection |
+| ON-4 | Supercharger billing access is opt-in and explained | Choosing the other scopes |
+| ON-5 | `docker compose up`, Raspberry Pi script, Cloudflare guide | "Deploy to Cloudflare" button |
+| ON-6 | CSV import, including TeslaMate column names | TeslaMate Postgres dump, TeslaFi format |
+| LV-4 | Live updates after a manual refresh and in the demo | Pushing scheduled checks to an open dashboard (neither the Node nor the Cloudflare scheduler is connected to the event stream the web app uses) |
+| LV-5 | Mixed brands with a vehicle switcher | Overview grid |
+| DR-1 | Automatic detection, distance, energy, efficiency | Start and end addresses (needs DR-4) |
+| DR-3 | Speed, elevation and SoC charts | Power chart |
+| DR-4 | Nominatim library code exists | Connecting it to the app |
+| BH-1 | Estimated full range over time | Battery capacity estimate |
+| BH-2 | Standby loss per day, Sentry Mode cost | Cabin overheat protection share |
+| BH-3 | Software version history | Release notes |
+| AL-1 | Webhook and ntfy | Web Push, email, Telegram, Pushover |
+| AL-2 | Low battery, unlocked, open door/window/trunk, tire pressure, software update | Charge complete, charging stopped, sentry event |
+| AL-3 | Places used for tariffs and auto-tagging | Enter and exit alerts |
+| AL-5 | Budget warning and paused alerts | Tesla billing-limit and streaming alerts |
+| DI-4 | JSON, CSV and GPX export; CSV import | SQLite file download, restoring from JSON |
+| DI-6 | Webhooks for alerts and digests | Webhooks for every event |
+| SE-3 | Owner and viewer roles in the API | Inviting people, access per vehicle |
+
+### Not started
+
+- **Streaming:** Fleet Telemetry, the telemetry bridge (§7.4) and BG-5
+- **Integrations:** DI-2 MQTT, DI-3 Home Assistant, DI-5 Prometheus
+- **Other features:** CH-4 wall-to-battery efficiency, BH-5 service and warranty, AL-4 rule engine, EN-1 Powerwall and solar
+- **Platform:** Postgres, installable web app (PWA), imperial units, translations, signed releases and SBOM
+
+### Dropped
+
+ON-3 virtual key pairing, and CH-5 and CH-6 smart and solar charging control. All of them need write access to the car, which conflicts with the read-only goal.
+
+### Providers
+
+| Provider | Status |
+|---|---|
+| Tesla Fleet API | Connected (poll mode) |
+| Volvo Connected Vehicle and Energy API | Connected |
+| Simulator | Connected in demo mode |
+| Smartcar (~40 brands) | Tested library, not connected to the app |
 
 ---
 
@@ -81,7 +145,7 @@ What sets it apart from existing tools (TeslaMate, TeslaLogger, and others):
 | **Fleet API: `wake_up`** | Wakes a sleeping vehicle | ~$1 per 50 requests (most expensive) | Not used (read-only product) |
 | **Fleet API: `vehicles` / list** | Online/asleep state, metadata | Cheap/free tier of calls | Sleep-aware scheduler heartbeat |
 | **Fleet API: commands** | Charge, climate, locks, trunk, sentry, windows, navigation share, etc. | ~$1 per 1,000 | Not used (read-only product) |
-| **Fleet Telemetry (streaming)** | Car pushes chosen signals over **mTLS WebSocket** to your server at configurable intervals | ~$1 per 150,000 signals | Stream mode (Pi/VPS, or Cloudflare with a bridge) |
+| **Fleet Telemetry (streaming)** | Car pushes chosen signals over **mTLS WebSocket** to your server at configurable intervals | ~$1 per 150,000 signals | Stream mode (Pi/VPS, or Cloudflare with a bridge), planned |
 | **Other endpoints** | Charging history (Supercharger invoices), nearby charging sites, release notes, service data, warranty, options, fleet status, `fleet_telemetry_errors` | Varies | Enrichment |
 | **Energy endpoints** | Powerwall / Solar `live_status`, history, backup reserve, operation mode | Varies | Phase 3: home-energy correlation |
 
@@ -135,8 +199,8 @@ Priority uses **MoSCoW**. Phase: **MVP** → **v1** → **v2+**.
 | CH-2 | **Cost tracking & Tax Receipts**: per-location tariffs, time-of-use tariffs, manual cost entry/override, **business/private tax tagging**, **receipt attachment** (image/PDF upload or receipt link + invoice number & notes), and **CSV tax/reimbursement export**; Supercharger cost pulled from Tesla charging history | Must | MVP |
 | CH-3 | Charge curve chart (kW vs. SoC) for DC sessions | Should | v1 |
 | CH-4 | Charging efficiency (wall kWh vs. battery kWh) when wall meter data is available (MQTT / HA) | Could | v2 |
-| CH-5 | Dynamic-tariff smart charging (Tibber / Octopus / aWATTar plugins): start/stop or set amps based on price | Could | v2 |
-| CH-6 | Solar surplus charging (Powerwall/inverter integration, set charging amps) | Could | v2 |
+| CH-5 | ~~Dynamic-tariff smart charging~~ Dropped: starting or stopping a charge needs write access | Won't | n/a |
+| CH-6 | ~~Solar surplus charging control~~ Dropped: setting charging amps needs write access. The solar share of a session can be recorded instead. | Won't | n/a |
 
 ### 6.5 Battery & Vehicle Health
 | ID | Feature | Priority | Phase |
@@ -164,7 +228,7 @@ OpenTelematics is **read-only** and does not send write/control commands to vehi
 |---|---|---|---|
 | BG-1 | Meter every outbound provider call by type (data / wake / command / signal) | Must | MVP |
 | BG-2 | Month-to-date spend, end-of-month forecast, comparison with the monthly credit | Must | MVP |
-| BG-3 | **Polling profiles**: *Frugal* (default, stays within credit), *Balanced*, *Detailed*, *Custom*, each showing its estimated monthly cost | Must | MVP |
+| BG-3 | **Polling profiles**: *Frugal* (default, stays within credit), *Balanced*, *Detailed*, or *Custom* intervals for driving, charging and parked, each showing its estimated monthly cost. Set as a default for all cars or per car. | Must | MVP |
 | BG-4 | Hard budget cap: auto-degrade polling frequency, then pause, before the user's cap is exceeded | Must | MVP |
 | BG-5 | Streaming signal designer: choose signals and intervals, and see the estimated signals/month and $ | Should | v1 |
 
@@ -257,14 +321,13 @@ interface VehicleProvider {
 
 | Capability | ☁️ Cloudflare (Free) | 🍓 Raspberry Pi | 🖥️ VPS |
 |---|---|---|---|
-| Runtime | Workers (Hono app) | Node/Bun in Docker | Node/Bun in Docker |
-| Primary DB | **D1** (SQLite) | SQLite (WAL) | SQLite or Postgres |
+| Runtime | Workers (Hono app) | Node.js 24+ in Docker | Node.js 24+ in Docker |
+| Primary DB | **D1** (SQLite) | SQLite (WAL) | SQLite (WAL); Postgres planned |
 | Live state / realtime | **Durable Object (SQLite-backed)** per vehicle: holds the state machine, WebSocket fan-out, and alarms | In-process | In-process |
 | Config / token cache | **KV** (read-heavy only) | SQLite table | SQLite / Redis optional |
 | Scheduling | Cron Triggers + DO alarms | In-process scheduler | In-process scheduler |
-| Data mode | **Poll** (default); Stream via bridge or relay | **Poll + Stream** (bundled fleet-telemetry container) | **Poll + Stream** |
-| Command signing | TS signer | TS signer or `tesla-http-proxy` | Same |
-| MQTT | ✗ (webhooks instead) | ✓ | ✓ |
+| Data mode | **Poll**; Stream via bridge or relay planned | **Poll**; Stream planned (bundled fleet-telemetry container) | **Poll**; Stream planned |
+| MQTT | ✗ (webhooks instead) | Planned | Planned |
 | Infra cost | $0 | Electricity | ~$4–6/mo |
 
 ### 7.4 Telemetry Bridge (optional, for Cloudflare users who want streaming)
@@ -285,7 +348,8 @@ A small container (Tesla's `fleet-telemetry` plus a forwarder) on any Pi or VPS.
 ### 7.6 Sleep-Aware State Machine (core logic)
 States: `asleep → online/parked → driving → parked`, and `parked ↔ charging`.
 - While **asleep/offline**: check only the non-waking vehicle list (cheap). **Never** call `vehicle_data` or `wake_up`.
-- While **parked & online**: back off polling (e.g. 1, 2, 5, then 10 minutes), then **stop polling entirely** so the car can fall asleep. This is the lesson learned from TeslaMate's vampire-drain issues.
+- While **parked & online**: back off data requests (1, 2, 5, then 10 minutes), then **stop requesting data** for a quiet window (20 minutes by default, configurable from 15 minutes to 2 hours) so the car can fall asleep. During that window, only the free status check that doesn't wake the car runs. One data request follows, and the window starts again. This is the lesson learned from TeslaMate's vampire-drain issues.
+- **Activity missed during a quiet window** is rebuilt from the change in odometer and battery level, and marked as approximate.
 - While **driving / charging**: poll according to the selected profile, or rely on the stream.
 - Every polling decision goes through the **Cost Governor** first.
 
@@ -295,11 +359,14 @@ States: `asleep → online/parked → driving → parked`, and `parked ↔ charg
 
 | Profile | Driving | Charging | Parked/online | Est. `vehicle_data` calls/mo | Est. Tesla cost/mo |
 |---|---|---|---|---|---|
-| **Frugal** (default) | every 2 min | every 5 min | backoff, then once per 20 min while awake | ~2,500–4,000 | ~$5–8 (within the ~$10 credit) |
-| **Balanced** | every 1 min | every 2 min | backoff | ~5,000–7,000 | ~$10–14 |
-| **Detailed** | every 30 s | every 1 min | backoff | ~10,000+ | $20+ → use **stream mode** instead |
+| **Frugal** (default) | every 2 min | every 5 min | backoff, then every 20 min while awake | ~2,700 | ~$5.50 (within the ~$10 credit) |
+| **Balanced** | every 1 min | every 2 min | same | ~5,200 | ~$10.30 |
+| **Detailed** | every 30 s | every 1 min | same | ~9,700 | ~$19.30 |
+| **Custom** | 10 s–10 min | 10 s–1 h | backoff, then every 15 min–2 h | shown in the app | shown in the app |
 
-The stream-mode estimate assumes ~15 signals at 10–30 s intervals while driving and charging, and is typically **cheaper and more detailed** than aggressive polling. *Assumptions: ~1.5 h driving and ~2 charge sessions per day. The in-app estimator replaces this table.*
+On Cloudflare, cron runs at most once a minute, so 1 minute is the shortest interval there and *Detailed* checks a driving car every minute instead of every 30 seconds.
+
+The stream-mode estimate assumes ~15 signals at 10–30 s intervals while driving and charging, and is typically **cheaper and more detailed** than aggressive polling. *Assumptions per day: 1.5 h driving, 2 h charging, 4 parking stops and 2 h parked but awake. The in-app estimator replaces this table.*
 
 ---
 
@@ -314,7 +381,7 @@ The stream-mode estimate assumes ~15 signals at 10–30 s intervals while drivin
 | **Privacy** | No analytics or telemetry sent to the project. Location data never leaves the user's deployment except to the geocoder they configured. GDPR-friendly export and delete. |
 | **Accessibility** | WCAG 2.1 AA. |
 | **i18n** | English first. Metric/imperial units. Locale-aware formats. Community translations. |
-| **Compatibility** | Tesla Models S/3/X/Y/Cybertruck. Firmware that supports the Vehicle Command Protocol and Fleet Telemetry. |
+| **Compatibility** | Tesla Models S/3/X/Y/Cybertruck. Fleet Telemetry needs firmware that supports it. |
 | **Testability** | Provider **simulator/mock** (replays recorded drives) so contributors can develop without a car or API cost. Conformance test suite every provider must pass. |
 
 ---
@@ -334,13 +401,16 @@ The stream-mode estimate assumes ~15 signals at 10–30 s intervals while drivin
 
 ## 11. Release Plan
 
-```mermaid
-flowchart LR
-  M0["M0: Foundations<br/>core model, provider interface, storage adapters, simulator"] --> MVP
-  MVP["MVP<br/>Tesla poll mode, CF + Docker, dashboard, drives, charges, cost governor"] --> V1
-  V1["v1<br/>streaming (Pi/VPS + bridge), alerts, geofences, MQTT/HA, cost tracking, battery health, TeslaMate import, sharing"] --> V2
-  V2["v2+<br/>2nd provider (Smartcar), smart/solar charging, rule engine, energy, logbook exports"]
-```
+| Milestone | Scope | State |
+|---|---|---|
+| **M0** | Core model, provider interface, storage adapters, simulator | Built |
+| **MVP** | Tesla poll mode, Cloudflare and Docker, dashboard, drives, charges, cost governor | Built, apart from the gaps listed under [Implementation status](#implementation-status) |
+| **v1** | Alerts, geofences, battery health, sharing; streaming, MQTT/Home Assistant and full TeslaMate import | Streaming and MQTT/Home Assistant not started, the rest shipped or partly done |
+| **v2+** | Second brand, trip analytics; rule engine, energy data, Postgres | Volvo is connected and trip analytics shipped, the rest not started |
+
+**Next up (proposed):** place names for drives (DR-4), missing alerts (AL-2), connecting Smartcar, then streaming.
+
+Exit criteria (the MVP one has not been confirmed yet):
 
 | Milestone | Exit criteria |
 |---|---|
@@ -360,30 +430,31 @@ flowchart LR
 | Cloudflare free-tier limits change | Medium | Storage adapter abstraction. Downsampling knobs. Paid plan ($5) documented as an upgrade path. |
 | D1 write quota exhausted by streaming | Medium | Batching in the bridge. Downsampling. Per-vehicle DO buffers flushed in bulk. |
 | Users accidentally overspend | High (trust) | Cost governor hard caps (BG-4). Conservative defaults. |
-| Location data leak | High | Encryption, auth by default, no public mode, security review before v1. |
+| Location data leak | High | Encryption, auth by default, security review before v1. Share links expire and blur the position near saved places. The public demo has simulated cars only. |
 | Multi-brand abstraction leaks Tesla-isms | Medium | Design the canonical model against 2–3 OEM API docs now. Build the second provider early (v2). |
 
 ---
 
-## 13. Decisions Locked (v0.2)
+## 13. Decisions Locked
 
 1. **License:** **AGPL-3.0** (protects against closed-source SaaS forks, matching TeslaMate).
 2. **UI stack:** **React + Vite + Tailwind CSS** SPA served as static assets from Workers and Node, with built-in charts/maps.
 3. **Storage (v1):** **SQLite / Cloudflare D1 / Durable Objects SQLite** only for MVP & v1; Postgres deferred to v2+ based on demand.
 4. **Third-party relays:** Deferred to v2+; MVP focuses on direct Tesla Fleet API (poll mode) + Simulator.
 5. **Small-fleet scope:** Committed for v1 (business/private trip logbooks, charging reimbursement exports).
-6. **Public demo:** Committed for v1 — read-only demo mode backed by the built-in Vehicle Simulator so anyone can try the UI without a car.
-7. **Working name:** `OpenTelematics` (package scope `@opentelematics/*`).
+6. **Public demo:** A [static demo](https://moghaffari.github.io/opentelematics/) runs the real app with simulated cars entirely in the visitor's browser. Changes are gone on reload. Self-hosters can also use `DEMO_MODE=true`.
+7. **Name:** `OpenTelematics` (package scope `@opentelematics/*`).
 
 ---
 
-## Appendix A: Proposed Tech Stack (for engineering validation)
-- **Language:** TypeScript (strict), pnpm monorepo
-- **HTTP framework:** Hono (runs on Workers, Node, Bun)
-- **ORM / migrations:** Drizzle (D1, better-sqlite3, Postgres drivers)
-- **Packages:** `core`, `providers/tesla`, `providers/simulator`, `storage-d1`, `storage-sqlite`, `runtime-cloudflare`, `runtime-node`, `web`, `bridge` (Go fleet-telemetry plus forwarder)
-- **Testing:** Vitest + `@cloudflare/vitest-pool-workers`, provider conformance suite, Playwright for UI
-- **Distribution:** "Deploy to Cloudflare" button with `wrangler.toml`, multi-arch Docker images (amd64/arm64), Pi install script
+## Appendix A: Tech Stack
+- **Language:** TypeScript (strict), npm workspaces
+- **HTTP framework:** Hono (runs on Workers, Node.js and in the browser demo)
+- **Storage:** Drizzle schema on SQLite: Cloudflare D1, Durable Object SQLite, Node's built-in `node:sqlite`, and sql.js in the browser demo
+- **Packages:** `core`, `storage`, `server`, `provider-tesla`, `provider-volvo`, `provider-smartcar`, `provider-simulator`, `provider-conformance`
+- **Apps:** `cloudflare`, `node`, `web`, `demo`
+- **Testing:** Vitest and the provider conformance suite
+- **Distribution:** Docker image built from the repository, Raspberry Pi install script, Cloudflare guide, GitHub Pages demo
 
 ## Appendix B: Canonical Signal Mapping (Tesla, excerpt)
 
