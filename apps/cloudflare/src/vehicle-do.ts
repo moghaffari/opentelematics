@@ -14,6 +14,9 @@ interface StoredVehicleDoState {
   updatedAt: number;
 }
 
+/** Cannot clash with a vehicle id, which never starts with a colon. */
+export const LIVE_FEED_NAME = ':live-feed';
+
 /**
  * SQLite-backed Durable Object (`new_sqlite_classes = ["VehicleDurableObject"]`)
  * compatible with the Cloudflare Workers Free Tier.
@@ -22,12 +25,16 @@ interface StoredVehicleDoState {
  * - Stores hot per-vehicle state in DO-local SQLite (`ctx.storage.sql`), avoiding KV writes.
  * - Schedules alarm-based polling cadence (`ctx.storage.setAlarm`).
  * - Manages Hibernatable WebSocket connections for live dashboard updates.
+ *
+ * One extra instance, named `LIVE_FEED_NAME`, relays events of all vehicles to open dashboards.
  */
 export class VehicleDurableObject {
   private readonly ctx: DurableObjectState;
 
   constructor(ctx: DurableObjectState, _env: VehicleDoEnv) {
     this.ctx = ctx;
+    // Answers keep-alive pings without waking a hibernating object
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     this.ctx.blockConcurrencyWhile(async () => {
       this.ctx.storage.sql.exec(`
         CREATE TABLE IF NOT EXISTS do_vehicle_state (
@@ -130,6 +137,11 @@ export class VehicleDurableObject {
       return Response.json({ scheduled: false });
     }
 
+    // Live feed: pass the event on without storing it
+    if (url.pathname === '/relay' && request.method === 'POST') {
+      return Response.json({ ok: true, delivered: this.broadcast(await request.text()) });
+    }
+
     if (url.pathname === '/broadcast' && request.method === 'POST') {
       const message = (await request.json()) as RealtimeMessage;
       if (message.type === 'snapshot') {
@@ -143,7 +155,7 @@ export class VehicleDurableObject {
           updatedAt: message.timestamp,
         });
       }
-      const delivered = this.broadcast(message);
+      const delivered = this.broadcast(JSON.stringify(message));
       return Response.json({ ok: true, delivered });
     }
 
@@ -154,7 +166,7 @@ export class VehicleDurableObject {
     const current = this.readState();
     if (!current) return;
     // Notify connected clients that a scheduled poll window has elapsed
-    this.broadcast({
+    const message: RealtimeMessage = {
       type: 'alert_triggered',
       vehicleId: current.vehicleId,
       severity: 'info',
@@ -162,7 +174,8 @@ export class VehicleDurableObject {
       title: 'Scheduled poll tick',
       message: `Vehicle ${current.vehicleId} poll window reached`,
       timestamp: Date.now(),
-    });
+    };
+    this.broadcast(JSON.stringify(message));
   }
 
   webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
@@ -188,8 +201,7 @@ export class VehicleDurableObject {
     }
   }
 
-  private broadcast(message: RealtimeMessage): number {
-    const payload = JSON.stringify(message);
+  private broadcast(payload: string): number {
     const sockets = this.ctx.getWebSockets();
     const nowSec = Date.now() / 1000;
     let sent = 0;

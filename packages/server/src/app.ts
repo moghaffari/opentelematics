@@ -3679,7 +3679,11 @@ function validateOnboardingRedirectUri(
         30,
         now,
       );
-      return c.json({ ticket, expiresInSec: 30 });
+      return c.json({
+        ticket,
+        expiresInSec: 30,
+        ...(deps.eventsWebSocketPath ? { webSocketPath: deps.eventsWebSocketPath } : {}),
+      });
     },
   );
 

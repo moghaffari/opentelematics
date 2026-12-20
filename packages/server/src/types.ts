@@ -45,6 +45,11 @@ export interface ServerDeps {
   };
   /** Optional shared SSE EventHub for live snapshot & alert pub/sub. */
   eventHub?: EventHub;
+  /**
+   * Path of a WebSocket carrying the same events as `/api/events/stream`. Set where the scheduler
+   * runs in another process than the request, so an in-memory hub cannot reach open dashboards.
+   */
+  eventsWebSocketPath?: string;
   /** Explicit allowlist of email addresses permitted to register via external OAuth. */
   allowedOAuthEmails?: string[];
   /** When set, creating the first owner by password requires this token (allowlisted OAuth emails do not need it). */

@@ -16,6 +16,7 @@ import { NodeSqliteSqlDriver } from '@opentelematics/storage/node';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { runScheduledDigest } from '../src/digests.js';
+import { EventHub } from '../src/events.js';
 import { ALERT_CONFIG_SETTING_KEY, pollVehicleIfDue } from '../src/poller.js';
 import type { ServerDeps } from '../src/types.js';
 
@@ -231,6 +232,21 @@ describe.each([
     await t.run(5);
     expect(await t.storage.listDrives('v1')).toHaveLength(0);
     expect(await t.storage.listChargeSessions('v1')).toHaveLength(0);
+  });
+
+  it('tells open dashboards about scheduled snapshots and about falling asleep', async () => {
+    const eventHub = new EventHub();
+    const events: string[] = [];
+    eventHub.subscribe((ev) => events.push(ev.type === 'state' ? `state:${ev.state}` : ev.type));
+    const { car, clock, tick } = await setup({ eventHub });
+    await tick();
+    expect(events).toEqual(['snapshot']);
+    car.online = 'asleep';
+    for (let i = 0; i < 3; i += 1) {
+      clock.now += MIN;
+      await tick();
+    }
+    expect(events).toEqual(['snapshot', 'state:asleep']);
   });
 
   it('retries a minute after a provider error', async () => {

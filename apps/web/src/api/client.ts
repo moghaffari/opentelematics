@@ -525,12 +525,13 @@ export const api = {
 
   // Real-Time SSE (30s Single-Use Ticket)
   createRealtimeTicket: () =>
-    request<{ ticket: string; expiresInSec: number }>('/api/realtime/ticket', {
+    request<{ ticket: string; expiresInSec: number; webSocketPath?: string }>('/api/realtime/ticket', {
       method: 'POST',
     }),
 
-  getSseStreamUrlWithTicket: (ticket: string): string =>
-    `/api/events/stream?ticket=${encodeURIComponent(ticket)}`,
+  /** `webSocketPath` comes with the ticket when the server sends events over a WebSocket. */
+  getEventsUrl: (ticket: string, webSocketPath?: string): string =>
+    `${webSocketPath ?? '/api/events/stream'}?ticket=${encodeURIComponent(ticket)}`,
 
   // WP-20: Auto-Tagging Rules & Retagging
   listAutoTagRules: () => request<{ rules: AutoTagRule[] }>('/api/auto-tag-rules'),

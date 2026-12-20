@@ -185,6 +185,7 @@ export function App() {
     let cancelled = false;
     let activeEs: EventStream | null = null;
     let reconnectTimer: number | null = null;
+    let wasConnected = false;
 
     const scheduleReconnect = () => {
       if (cancelled || reconnectTimer !== null) return;
@@ -197,14 +198,24 @@ export function App() {
     const connect = async () => {
       if (cancelled) return;
       try {
-        const { ticket } = await api.createRealtimeTicket();
+        const { ticket, webSocketPath } = await api.createRealtimeTicket();
         if (cancelled) return;
 
-        const es = getTransport().openEvents(api.getSseStreamUrlWithTicket(ticket));
+        const es = getTransport().openEvents(
+          api.getEventsUrl(ticket, webSocketPath),
+          Boolean(webSocketPath),
+        );
         activeEs = es;
 
         es.onopen = () => {
-          if (!cancelled) setSseConnected(true);
+          if (cancelled) return;
+          setSseConnected(true);
+          if (wasConnected) {
+            // Catch up on whatever happened while the connection was down
+            void loadVehicles();
+            void loadUnackAlertsCount();
+          }
+          wasConnected = true;
         };
 
         es.addEventListener('connected', () => {
@@ -212,6 +223,10 @@ export function App() {
         });
 
         es.addEventListener('snapshot', () => {
+          if (!cancelled) void loadVehicles();
+        });
+
+        es.addEventListener('state', () => {
           if (!cancelled) void loadVehicles();
         });
 

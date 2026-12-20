@@ -424,6 +424,14 @@ export async function persistTransition(
       snapshot,
       timestamp: snapshot.timestamp,
     });
+  } else if (transition.stateChanged) {
+    deps.eventHub?.emit({
+      type: 'state',
+      vehicleId: vehicle.id,
+      state: vehicle.state,
+      onlineState: vehicle.onlineState,
+      timestamp: nowMs,
+    });
   }
   if (transition.positionToSave) {
     await deps.storage.savePosition(transition.positionToSave);

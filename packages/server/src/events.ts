@@ -1,10 +1,23 @@
-import type { AlertRecord, CanonicalSnapshot } from '@opentelematics/core';
+import type {
+  AlertRecord,
+  CanonicalSnapshot,
+  VehicleOnlineState,
+  VehicleState,
+} from '@opentelematics/core';
 
 export type ServerEvent =
   | {
       type: 'snapshot';
       vehicleId: string;
       snapshot: CanonicalSnapshot;
+      timestamp: number;
+    }
+  | {
+      /** The car fell asleep, went offline or woke up, so there is no snapshot to send. */
+      type: 'state';
+      vehicleId: string;
+      state: VehicleState;
+      onlineState: VehicleOnlineState;
       timestamp: number;
     }
   | {

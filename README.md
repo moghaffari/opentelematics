@@ -19,7 +19,7 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
 - **Free OpenStreetMap Maps:** Live vehicle tracking and drive route maps powered by Leaflet + OpenStreetMap tiles (zero map API keys, zero external analytics).
 - **Charging Receipts & Business Trip Tax Cost Matching:** Log charging tariffs, manual cost overrides, invoice numbers, and receipt attachments (images/PDF). Tag drives and charges as `business` / `private` and generate weighted €/kWh tax cost reports (`JSON` & `CSV`).
 - **Battery Health, Geofences/Tariffs, Alerts, Live SSE, Charts, PATs & Privacy (v1):**
-  - Live **Server-Sent Events (`/api/events/stream`)** with sidebar connection indicator and instant snapshot/alert updates.
+  - Live **Server-Sent Events (`/api/events/stream`)** with sidebar connection indicator and instant snapshot/alert updates, also from scheduled checks. On Cloudflare the same events arrive over a WebSocket (`/api/events/ws`), because the scheduler runs separately from the web requests.
   - Interactive SVG **Drive Telemetry Charts** (Speed, Elevation, SoC) and **DC/AC Charge Curve Charts** (kW vs. SoC), plus **Battery Health & Vampire Drain** analytics (`HealthView`).
   - **OpenStreetMap Geofence Circles** with automatic electricity tariff pricing (`PlacesView`). *(Address lookup via Nominatim is planned; the library code is not yet connected.)*
   - Rule-based **Alerts** with Webhook & `ntfy` notifications (`AlertsView`).
