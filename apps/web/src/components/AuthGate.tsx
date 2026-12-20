@@ -313,7 +313,7 @@ export function AuthGate({
                 </div>
                 <p className="text-xs text-zinc-300 leading-relaxed">
                   Explore live telemetry, OpenStreetMap GPS routes, charging receipts, and tax
-                  reimbursement reports with simulated Tesla Model Y &amp; Hyundai Ioniq 5 vehicles.
+                  reimbursement reports with a simulated Tesla Model Y and Volvo EX40. The EX40 shows what the Volvo API reports, so it has no GPS.
                 </p>
                 <button
                   type="button"

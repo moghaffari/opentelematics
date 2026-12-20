@@ -12,6 +12,7 @@ import { SqliteStorageAdapter, runMigrations } from '@opentelematics/storage';
 import { NodeSqliteSqlDriver } from '@opentelematics/storage/node';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { seedDemoData } from '../src/demo-seed.js';
 
 const TEST_ENC_KEY = 'test-encryption-key-32-bytes-minimum!!';
 const TEST_SESS_SECRET = 'test-session-secret-32-bytes-minimum!!';
@@ -2068,3 +2069,57 @@ describe('@opentelematics/server API', () => {
     driver.close();
   });
 });
+
+describe('demo vehicles', () => {
+  async function demoLogin(app: Awaited<ReturnType<typeof createTestHarness>>['app']) {
+    const loginRes = await app.request('/api/auth/demo-login', { method: 'POST' });
+    const { token } = (await loginRes.json()) as { token: string };
+    return { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  }
+
+  it('records a drive for the EX40, which has no GPS, with empty coordinates', async () => {
+    const { app, driver } = await createTestHarness({ demoMode: true });
+    const headers = await demoLogin(app);
+    const act = (action: string, seconds?: number) =>
+      app.request('/api/demo/vehicles/veh-sim-ex40/action', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(seconds ? { action, seconds } : { action }),
+      });
+
+    expect((await act('drive', 600)).status).toBe(200);
+    expect((await act('tick', 600)).status).toBe(200);
+    expect((await act('park', 300)).status).toBe(200);
+    expect((await act('tick', 300)).status).toBe(200);
+
+    const res = await app.request('/api/vehicles/veh-sim-ex40/drives', { headers });
+    expect(res.status).toBe(200);
+    const { drives } = (await res.json()) as {
+      drives: Array<{ distanceKm: number | null; startLatitude?: number | null; endLatitude?: number | null }>;
+    };
+    expect(drives.length).toBeGreaterThan(0);
+    expect(drives[0]!.distanceKm ?? 0).toBeGreaterThan(0);
+    expect(drives[0]!.startLatitude ?? null).toBeNull();
+    expect(drives[0]!.endLatitude ?? null).toBeNull();
+
+    driver.close();
+  });
+
+  it('removes simulated cars the simulator no longer has from an existing demo database', async () => {
+    const { app, storage, simulator, driver } = await createTestHarness({ demoMode: true });
+    await demoLogin(app); // seeds the demo data
+
+    const ex40 = (await storage.getVehicle('veh-sim-ex40'))!;
+    await storage.upsertVehicle({ ...ex40, id: 'veh-sim-ioniq-5', externalId: 'sim-ioniq-5' });
+    await storage.deleteVehicle('veh-sim-ex40');
+
+    // A server restart runs the seed again against the existing database.
+    await seedDemoData(storage, simulator);
+
+    const ids = (await storage.listVehicles()).map((v) => v.id).sort();
+    expect(ids).toEqual(['veh-sim-ex40', 'veh-sim-model-y']);
+
+    driver.close();
+  });
+});
+
