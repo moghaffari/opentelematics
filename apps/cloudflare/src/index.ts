@@ -1,0 +1,517 @@
+import {
+  CostGovernor,
+  GitHubOAuthProvider,
+  GoogleOAuthProvider,
+  IdentityProviderRegistry,
+  ProviderRegistry,
+  hashToken,
+  verifySessionToken,
+  type CacheAdapter,
+  type RealtimeMessage,
+  type RealtimePublisher,
+  type SessionPayload,
+} from '@opentelematics/core';
+import { SimulatorProvider } from '@opentelematics/provider-simulator';
+import {
+  createApp,
+  loadPrivacyConfig,
+  loadTeslaProviderFromStorage,
+  loadVolvoProviderFromStorage,
+  pollVehicleOnce,
+  seedDemoData,
+  type ServerDeps,
+} from '@opentelematics/server';
+import {
+  D1SqlDriver,
+  SqliteStorageAdapter,
+  runMigrations,
+  type D1DatabaseLike,
+} from '@opentelematics/storage';
+import { VehicleDurableObject } from './vehicle-do.js';
+
+export { VehicleDurableObject };
+
+export interface CloudflareEnv {
+  DB: D1Database;
+  CONFIG_KV?: KVNamespace;
+  VEHICLE_DO?: DurableObjectNamespace;
+  ASSETS?: Fetcher;
+  DEMO_MODE?: string;
+  ENCRYPTION_KEY?: string;
+  SESSION_SECRET?: string;
+  MFA_ISSUER?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+  ALLOWED_OAUTH_EMAILS?: string;
+  PUBLIC_BASE_URL?: string;
+}
+
+const PRIVACY_LAST_PRUNED_KEY = 'privacy.last_pruned_at';
+const ONE_DAY_MS = 86_400_000;
+
+class MissingSecretsError extends Error {
+  constructor() {
+    super('ENCRYPTION_KEY and SESSION_SECRET must be set via wrangler secret put');
+    this.name = 'MissingSecretsError';
+  }
+}
+
+/**
+ * Config-only KV cache adapter. Never used for telemetry writes (CF Free Tier safe).
+ */
+class KvConfigCache implements CacheAdapter {
+  constructor(private readonly kv: KVNamespace) {}
+
+  async get<T = unknown>(key: string): Promise<T | null> {
+    const raw = await this.kv.get(key, 'text');
+    if (raw === null) return null;
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  async set<T = unknown>(key: string, value: T, ttlSec?: number): Promise<void> {
+    const opts = ttlSec && ttlSec > 0 ? { expirationTtl: Math.max(60, Math.floor(ttlSec)) } : undefined;
+    await this.kv.put(key, JSON.stringify(value), opts);
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.kv.delete(key);
+  }
+}
+
+class DurableObjectRealtimePublisher implements RealtimePublisher {
+  constructor(private readonly namespace: DurableObjectNamespace) {}
+
+  async publish(vehicleId: string, message: RealtimeMessage): Promise<void> {
+    const id = this.namespace.idFromName(vehicleId);
+    const stub = this.namespace.get(id);
+    await stub.fetch('https://vehicle-do/broadcast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(message),
+    });
+  }
+}
+
+const migrationPromises = new WeakMap<object, Promise<void>>();
+let sharedSimulator: SimulatorProvider | null = null;
+
+function resolveSecrets(env: CloudflareEnv): { encryptionKey: string; sessionSecret: string } {
+  const demoMode = env.DEMO_MODE === 'true';
+  const enc = env.ENCRYPTION_KEY?.trim() ?? '';
+  const sess = env.SESSION_SECRET?.trim() ?? '';
+
+  if (!demoMode && (enc.length < 32 || sess.length < 32)) {
+    throw new MissingSecretsError();
+  }
+
+  return {
+    encryptionKey: enc || 'demo-ephemeral-encryption-key-not-for-production',
+    sessionSecret: sess || 'demo-ephemeral-session-secret-not-for-production',
+  };
+}
+
+function getProviderLoadFlags(pathname: string): { loadTesla: boolean; loadVolvo: boolean } {
+  if (/^\/api\/vehicles\/[^/]+\/poll$/.test(pathname) || pathname === '/api/budget') {
+    return { loadTesla: true, loadVolvo: true };
+  }
+  return {
+    loadTesla: pathname.startsWith('/api/onboarding/tesla/'),
+    loadVolvo: pathname.startsWith('/api/onboarding/volvo/'),
+  };
+}
+
+async function buildDeps(
+  env: CloudflareEnv,
+  opts: { loadTesla?: boolean; loadVolvo?: boolean } = {},
+): Promise<ServerDeps> {
+  const { encryptionKey, sessionSecret } = resolveSecrets(env);
+  const driver = new D1SqlDriver(env.DB as unknown as D1DatabaseLike);
+
+  if (env.DB && typeof env.DB === 'object') {
+    let promise = migrationPromises.get(env.DB);
+    if (!promise) {
+      promise = runMigrations(driver)
+        .then(() => undefined)
+        .catch((err) => {
+          migrationPromises.delete(env.DB);
+          throw err;
+        });
+      migrationPromises.set(env.DB, promise);
+    }
+    await promise;
+  }
+
+  const storage = new SqliteStorageAdapter(driver);
+  const demoMode = env.DEMO_MODE === 'true';
+
+  const providers = new ProviderRegistry();
+  let simulator: SimulatorProvider | undefined;
+  if (demoMode) {
+    if (!sharedSimulator) {
+      sharedSimulator = new SimulatorProvider();
+    }
+    simulator = sharedSimulator;
+    providers.register(simulator);
+  }
+
+  // [NEW-1, L-4] Lazily load external OEM providers per route ONLY when needed
+  if (opts.loadTesla) {
+    try {
+      const teslaProvider = await loadTeslaProviderFromStorage(storage, encryptionKey);
+      if (teslaProvider) {
+        providers.register(teslaProvider);
+      }
+    } catch (err) {
+      console.warn('[opentelematics] Failed to load stored Tesla provider:', err);
+    }
+  }
+  if (opts.loadVolvo) {
+    try {
+      const volvoProvider = await loadVolvoProviderFromStorage(storage, encryptionKey);
+      if (volvoProvider) {
+        providers.register(volvoProvider);
+      }
+    } catch (err) {
+      console.warn('[opentelematics] Failed to load stored Volvo provider:', err);
+    }
+  }
+
+  const identityProviders = new IdentityProviderRegistry();
+  if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
+    identityProviders.register(
+      new GoogleOAuthProvider({
+        clientId: env.GOOGLE_CLIENT_ID,
+        clientSecret: env.GOOGLE_CLIENT_SECRET,
+      }),
+    );
+  }
+  if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
+    identityProviders.register(
+      new GitHubOAuthProvider({
+        clientId: env.GITHUB_CLIENT_ID,
+        clientSecret: env.GITHUB_CLIENT_SECRET,
+      }),
+    );
+  }
+
+  const allowedOAuthEmails = env.ALLOWED_OAUTH_EMAILS
+    ? env.ALLOWED_OAUTH_EMAILS.split(',')
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean)
+    : [];
+
+  return {
+    storage,
+    providers,
+    identityProviders,
+    cache: env.CONFIG_KV ? new KvConfigCache(env.CONFIG_KV) : undefined,
+    realtime: env.VEHICLE_DO ? new DurableObjectRealtimePublisher(env.VEHICLE_DO) : undefined,
+    costGovernor: new CostGovernor(),
+    encryptionKey,
+    sessionSecret,
+    demoMode,
+    simulator,
+    runtime: 'cloudflare',
+    mfaIssuer: env.MFA_ISSUER ?? 'OpenTelematics',
+    allowedOAuthEmails,
+    publicOrigin: env.PUBLIC_BASE_URL?.trim() || undefined,
+  };
+}
+
+function extractWsBearerToken(request: Request): string | null {
+  const auth = request.headers.get('Authorization') ?? request.headers.get('authorization');
+  if (auth && auth.startsWith('Bearer ')) {
+    const t = auth.slice(7).trim();
+    if (t) return t;
+  }
+  return null;
+}
+
+type WsAuthResult = { ok: true; expSec?: number } | { ok: false; response: Response };
+
+async function authorizeWebSocket(
+  request: Request,
+  url: URL,
+  deps: ServerDeps,
+): Promise<WsAuthResult> {
+  const now = Date.now();
+  const bearer = extractWsBearerToken(request);
+
+  // [MED-02] Support single-use 30s realtime ticket via ?ticket= for browser WebSockets
+  if (!bearer) {
+    const ticket = url.searchParams.get('ticket')?.trim();
+    if (!ticket) {
+      return {
+        ok: false,
+        response: Response.json(
+          { error: 'UNAUTHORIZED', message: 'Authentication required for WebSocket stream' },
+          { status: 401 },
+        ),
+      };
+    }
+
+    const ticketClaims = await verifySessionToken<SessionPayload & { purpose?: string }>(
+      ticket,
+      deps.sessionSecret,
+      now,
+    );
+    if (
+      !ticketClaims ||
+      typeof ticketClaims.sub !== 'string' ||
+      ticketClaims.purpose !== 'realtime_ticket' ||
+      !ticketClaims.mfaVerified
+    ) {
+      return {
+        ok: false,
+        response: Response.json(
+          { error: 'UNAUTHORIZED', message: 'Invalid or expired realtime ticket' },
+          { status: 401 },
+        ),
+      };
+    }
+
+    if (ticketClaims.jti && (await deps.storage.isSessionJtiRevoked(ticketClaims.jti, now))) {
+      return {
+        ok: false,
+        response: Response.json(
+          { error: 'TOKEN_REVOKED', message: 'Realtime ticket has already been used' },
+          { status: 401 },
+        ),
+      };
+    }
+
+    // Consume single-use ticket immediately
+    if (ticketClaims.jti && ticketClaims.exp) {
+      await deps.storage.revokeSessionJti(ticketClaims.jti, ticketClaims.exp * 1000, now);
+    }
+
+    // Ticket grants a bounded 1-hour WebSocket session window (client reconnects with fresh ticket)
+    return { ok: true, expSec: Math.floor(now / 1000) + 3600 };
+  }
+
+  if (bearer.startsWith('ot_pat_')) {
+    const tokenHash = await hashToken(bearer);
+    const pat = await deps.storage.getApiTokenByHash(tokenHash);
+    if (!pat || pat.revokedAt !== null || (pat.expiresAt !== null && pat.expiresAt <= now)) {
+      return {
+        ok: false,
+        response: Response.json(
+          { error: 'UNAUTHORIZED', message: 'Invalid, revoked, or expired personal access token' },
+          { status: 401 },
+        ),
+      };
+    }
+    if (!pat.scopes.includes('read:stream')) {
+      return {
+        ok: false,
+        response: Response.json(
+          {
+            error: 'INSUFFICIENT_SCOPE',
+            message: 'Personal access token is missing required scope "read:stream"',
+          },
+          { status: 403 },
+        ),
+      };
+    }
+    if (pat.lastUsedAt == null || now - pat.lastUsedAt >= 60_000) {
+      await deps.storage.touchApiToken(pat.id, now);
+    }
+    return {
+      ok: true,
+      expSec: pat.expiresAt != null ? Math.floor(pat.expiresAt / 1000) : undefined,
+    };
+  }
+
+  const claims = await verifySessionToken<SessionPayload & { purpose?: string }>(
+    bearer,
+    deps.sessionSecret,
+    now,
+  );
+  if (!claims || typeof claims.sub !== 'string' || claims.purpose === 'realtime_ticket') {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: 'UNAUTHORIZED', message: 'Invalid or expired session token' },
+        { status: 401 },
+      ),
+    };
+  }
+
+  // [HIGH-10] Check server-side JWT revocation list on WebSocket upgrades too
+  if (claims.jti && (await deps.storage.isSessionJtiRevoked(claims.jti, now))) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: 'TOKEN_REVOKED', message: 'Session token has been revoked' },
+        { status: 401 },
+      ),
+    };
+  }
+
+  if (!claims.mfaVerified) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: 'MFA_REQUIRED', message: 'MFA verification required for WebSocket stream' },
+        { status: 403 },
+      ),
+    };
+  }
+
+  return { ok: true, expSec: claims.exp };
+}
+
+export default {
+  async fetch(request: Request, env: CloudflareEnv, _ctx: ExecutionContext): Promise<Response> {
+    try {
+      const url = new URL(request.url);
+
+      // WebSocket upgrade route — strictly gated by Auth + MFA / PAT & vehicle existence before DO
+      const wsMatch = url.pathname.match(/^\/api\/vehicles\/([^/]+)\/ws$/);
+      if (wsMatch) {
+        let vehicleId: string;
+        try {
+          vehicleId = decodeURIComponent(wsMatch[1]!);
+        } catch {
+          return Response.json(
+            { error: 'INVALID_VEHICLE_ID', message: 'Malformed vehicle identifier' },
+            { status: 400 },
+          );
+        }
+
+        let deps: ServerDeps;
+        try {
+          deps = await buildDeps(env, { loadTesla: false });
+        } catch (err) {
+          if (err instanceof MissingSecretsError) {
+            return Response.json(
+              { error: 'MISSING_SECRETS', message: err.message },
+              { status: 500 },
+            );
+          }
+          throw err;
+        }
+
+        const authResult = await authorizeWebSocket(request, url, deps);
+        if (!authResult.ok) {
+          return authResult.response;
+        }
+
+        // [HIGH-11] Verify vehicle exists before instantiating a Durable Object
+        const vehicle = await deps.storage.getVehicle(vehicleId);
+        if (!vehicle) {
+          return Response.json(
+            { error: 'NOT_FOUND', message: 'Vehicle not found' },
+            { status: 404 },
+          );
+        }
+
+        if (!env.VEHICLE_DO) {
+          return Response.json(
+            { error: 'WS_UNAVAILABLE', message: 'VEHICLE_DO binding is not configured' },
+            { status: 503 },
+          );
+        }
+
+        const forwardHeaders = new Headers(request.headers);
+        if (authResult.expSec) {
+          forwardHeaders.set('X-OT-Auth-Exp', String(authResult.expSec));
+        }
+        const id = env.VEHICLE_DO.idFromName(vehicleId);
+        const stub = env.VEHICLE_DO.get(id);
+        return await stub.fetch(
+          new Request('https://vehicle-do/ws', {
+            method: request.method,
+            headers: forwardHeaders,
+          }),
+        );
+      }
+
+      // API and Tesla well-known routes handled by shared Hono app
+      if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.well-known/')) {
+        let deps: ServerDeps;
+        try {
+          deps = await buildDeps(env, getProviderLoadFlags(url.pathname));
+        } catch (err) {
+          if (err instanceof MissingSecretsError) {
+            return Response.json(
+              { error: 'MISSING_SECRETS', message: err.message },
+              { status: 500 },
+            );
+          }
+          console.error('[opentelematics] Failed to initialize Worker deps:', err);
+          return Response.json(
+            { error: 'INTERNAL_ERROR', message: 'Internal server error' },
+            { status: 500 },
+          );
+        }
+        const app = createApp(deps);
+        return await app.fetch(request, env);
+      }
+
+      // Static SPA assets served via Cloudflare Assets binding
+      if (env.ASSETS) {
+        return await env.ASSETS.fetch(request);
+      }
+
+      return new Response('OpenTelematics Worker running', { status: 200 });
+    } catch (err) {
+      console.error('[opentelematics] Unhandled worker error:', err);
+      return Response.json(
+        { error: 'INTERNAL_ERROR', message: 'Internal server error' },
+        { status: 500 },
+      );
+    }
+  },
+
+  async scheduled(_controller: ScheduledController, env: CloudflareEnv, _ctx: ExecutionContext): Promise<void> {
+    const deps = await buildDeps(env, { loadTesla: true, loadVolvo: true });
+    if (deps.demoMode && deps.simulator) {
+      await seedDemoData(deps.storage, deps.simulator);
+    }
+
+    // [M-5] Isolate per-vehicle poll failures so one broken token never aborts other vehicles or retention pruning
+    const vehicles = await deps.storage.listVehicles();
+    for (const vehicle of vehicles) {
+      if (!vehicle.pollingEnabled) continue;
+      try {
+        // Strictly non-waking poll: pollVehicleOnce checks getOnlineState first
+        const result = await pollVehicleOnce(deps, vehicle, { source: 'poll' });
+        if (env.VEHICLE_DO && result.nextPollDelaySec) {
+          const id = env.VEHICLE_DO.idFromName(vehicle.id);
+          const stub = env.VEHICLE_DO.get(id);
+          await stub.fetch('https://vehicle-do/schedule', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ delaySec: result.nextPollDelaySec }),
+          });
+        }
+      } catch (err) {
+        console.error(`[opentelematics] Cron poll error for ${vehicle.id}:`, err);
+      }
+    }
+
+    // [MED-07, M-5] Automatic daily data retention pruning isolated from vehicle poll errors
+    try {
+      const privacyConfig = await loadPrivacyConfig(deps);
+      if (privacyConfig.retentionDays && privacyConfig.retentionDays > 0) {
+        const now = Date.now();
+        const lastPrunedSetting = await deps.storage.getSetting(PRIVACY_LAST_PRUNED_KEY);
+        const lastPrunedAt = lastPrunedSetting ? Number(JSON.parse(lastPrunedSetting.valueJson)) : 0;
+        if (!Number.isFinite(lastPrunedAt) || now - lastPrunedAt >= ONE_DAY_MS) {
+          const cutoffIso = new Date(now - privacyConfig.retentionDays * ONE_DAY_MS).toISOString();
+          await deps.storage.pruneTelemetryBefore(cutoffIso);
+          await deps.storage.setSetting(PRIVACY_LAST_PRUNED_KEY, JSON.stringify(now), now);
+        }
+      }
+    } catch (err) {
+      console.error('[opentelematics] Retention pruning error:', err);
+    }
+  },
+};

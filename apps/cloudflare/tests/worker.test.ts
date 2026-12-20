@@ -1,0 +1,259 @@
+import {
+  generatePersonalAccessToken,
+  signSessionToken,
+  type SessionPayload,
+} from '@opentelematics/core';
+import { WELL_KNOWN_PUBLIC_KEY_PATH } from '@opentelematics/provider-tesla';
+import type { D1DatabaseLike, D1PreparedStatementLike } from '@opentelematics/storage';
+import { NodeSqliteSqlDriver } from '@opentelematics/storage/node';
+import { describe, expect, it } from 'vitest';
+import worker, { type CloudflareEnv } from '../src/index.js';
+
+const TEST_ENC_KEY = 'cf-test-encryption-key-32-bytes-minimum!!';
+const TEST_SESS_SECRET = 'cf-test-session-secret-32-bytes-minimum!!';
+
+/**
+ * Tiny in-memory D1DatabaseLike shim backed by Node 24's built-in node:sqlite
+ * so we can test the real Cloudflare Worker `fetch` handler offline.
+ */
+function createMockD1(): { db: D1Database; close: () => void } {
+  const driver = new NodeSqliteSqlDriver(':memory:');
+
+  const makeStmt = (sql: string, bound: unknown[] = []): D1PreparedStatementLike => ({
+    bind(...values: unknown[]) {
+      return makeStmt(sql, values);
+    },
+    async all<T = Record<string, unknown>>() {
+      const results = await driver.query<Record<string, unknown>>(sql, bound as never[]);
+      return { results: results as T[] };
+    },
+    async run() {
+      const res = await driver.execute(sql, bound as never[]);
+      return { meta: { changes: res.changes, last_row_id: Number(res.lastInsertRowid ?? 0) } };
+    },
+  });
+
+  const d1Like: D1DatabaseLike = {
+    prepare(query: string) {
+      return makeStmt(query);
+    },
+    async batch(statements: readonly D1PreparedStatementLike[]) {
+      const results: Array<{ results?: unknown[]; meta?: { changes?: number } }> = [];
+      for (const s of statements) {
+        results.push(await s.run());
+      }
+      return results;
+    },
+  };
+
+  return {
+    db: d1Like as unknown as D1Database,
+    close: () => driver.close(),
+  };
+}
+
+const dummyCtx = {} as ExecutionContext;
+
+describe('@opentelematics/cloudflare Worker', () => {
+  it('fails closed with 500 MISSING_SECRETS when DEMO_MODE is not true and secrets are unset', async () => {
+    const { db, close } = createMockD1();
+    const env: CloudflareEnv = {
+      DB: db,
+      DEMO_MODE: 'false',
+    };
+
+    const res = await worker.fetch(new Request('https://ot.example/api/health'), env, dummyCtx);
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error: string; message: string };
+    expect(body.error).toBe('MISSING_SECRETS');
+    expect(body.message).toContain('wrangler secret put');
+
+    const wsRes = await worker.fetch(
+      new Request('https://ot.example/api/vehicles/sim-model-y/ws'),
+      env,
+      dummyCtx,
+    );
+    expect(wsRes.status).toBe(500);
+    expect(((await wsRes.json()) as { error: string }).error).toBe('MISSING_SECRETS');
+
+    close();
+  });
+
+  it('gates /api/vehicles/:id/ws with Auth + MFA (401 unauth, 403 pre-MFA, forwards on verified/PAT)', async () => {
+    const { db, close } = createMockD1();
+    let doForwardedUrl: string | null = null;
+
+    const mockDoNamespace = {
+      idFromName(name: string) {
+        return name as unknown as DurableObjectId;
+      },
+      get() {
+        return {
+          async fetch(req: Request) {
+            doForwardedUrl = req.url;
+            return new Response('do-ws-ok', { status: 200 });
+          },
+        };
+      },
+    } as unknown as DurableObjectNamespace;
+
+    const env: CloudflareEnv = {
+      DB: db,
+      VEHICLE_DO: mockDoNamespace,
+      DEMO_MODE: 'false',
+      ENCRYPTION_KEY: TEST_ENC_KEY,
+      SESSION_SECRET: TEST_SESS_SECRET,
+    };
+
+    // 1. Unauthenticated -> 401
+    const unauthRes = await worker.fetch(
+      new Request('https://ot.example/api/vehicles/sim-model-y/ws'),
+      env,
+      dummyCtx,
+    );
+    expect(unauthRes.status).toBe(401);
+
+    // 2. Pre-MFA session token -> 403 MFA_REQUIRED
+    const preMfaToken = await signSessionToken<SessionPayload>(
+      { sub: 'u1', email: 'owner@example.com', role: 'owner', mfaVerified: false },
+      TEST_SESS_SECRET,
+    );
+    const preMfaRes = await worker.fetch(
+      new Request('https://ot.example/api/vehicles/sim-model-y/ws', {
+        headers: { Authorization: `Bearer ${preMfaToken}` },
+      }),
+      env,
+      dummyCtx,
+    );
+    expect(preMfaRes.status).toBe(403);
+    expect(((await preMfaRes.json()) as { error: string }).error).toBe('MFA_REQUIRED');
+
+    // 3. MFA-verified session token via Authorization: Bearer on non-existent vehicle -> 404 ([HIGH-11])
+    const verifiedToken = await signSessionToken<SessionPayload>(
+      { sub: 'u1', email: 'owner@example.com', role: 'owner', mfaVerified: true },
+      TEST_SESS_SECRET,
+    );
+    const notFoundRes = await worker.fetch(
+      new Request('https://ot.example/api/vehicles/does-not-exist/ws', {
+        headers: { Authorization: `Bearer ${verifiedToken}` },
+      }),
+      env,
+      dummyCtx,
+    );
+    expect(notFoundRes.status).toBe(404);
+    expect(doForwardedUrl).toBeNull();
+
+    // 4. Seed vehicle in D1 -> single-use ?ticket= forwards to VEHICLE_DO with X-OT-Auth-Exp, replay -> 401
+    await db
+      .prepare(
+        `INSERT INTO vehicles (
+          id, provider_id, external_id, display_name, make, capabilities_json,
+          online_state, state, polling_profile, polling_enabled, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        'sim-model-y',
+        'simulator',
+        'sim-model-y',
+        'Model Y',
+        'Tesla',
+        '["battery"]',
+        'online',
+        'parked',
+        'frugal',
+        1,
+        Date.now(),
+        Date.now(),
+      )
+      .run();
+
+    const ticketRes = await worker.fetch(
+      new Request('https://ot.example/api/realtime/ticket', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${verifiedToken}` },
+      }),
+      env,
+      dummyCtx,
+    );
+    expect(ticketRes.status).toBe(200);
+    const { ticket } = (await ticketRes.json()) as { ticket: string };
+
+    const okRes = await worker.fetch(
+      new Request(
+        `https://ot.example/api/vehicles/sim-model-y/ws?ticket=${encodeURIComponent(ticket)}`,
+      ),
+      env,
+      dummyCtx,
+    );
+    expect(okRes.status).toBe(200);
+    expect(doForwardedUrl).toBe('https://vehicle-do/ws');
+
+    // Replaying consumed ticket -> 401
+    const replayRes = await worker.fetch(
+      new Request(
+        `https://ot.example/api/vehicles/sim-model-y/ws?ticket=${encodeURIComponent(ticket)}`,
+      ),
+      env,
+      dummyCtx,
+    );
+    expect(replayRes.status).toBe(401);
+
+    // 5. Invalid PAT -> 401
+    const fakePat = await generatePersonalAccessToken();
+    const badPatRes = await worker.fetch(
+      new Request('https://ot.example/api/vehicles/sim-model-y/ws', {
+        headers: { Authorization: `Bearer ${fakePat.rawToken}` },
+      }),
+      env,
+      dummyCtx,
+    );
+    expect(badPatRes.status).toBe(401);
+
+    close();
+  });
+
+  it('routes /api/health, /.well-known public key, and falls back to env.ASSETS for SPA routes', async () => {
+    const { db, close } = createMockD1();
+    let assetRequestedPath: string | null = null;
+
+    const mockAssets = {
+      async fetch(req: Request) {
+        assetRequestedPath = new URL(req.url).pathname;
+        return new Response('<html>SPA</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        });
+      },
+    } as unknown as Fetcher;
+
+    const env: CloudflareEnv = {
+      DB: db,
+      ASSETS: mockAssets,
+      DEMO_MODE: 'false',
+      ENCRYPTION_KEY: TEST_ENC_KEY,
+      SESSION_SECRET: TEST_SESS_SECRET,
+    };
+
+    // 1. /api/health
+    const healthRes = await worker.fetch(new Request('https://ot.example/api/health'), env, dummyCtx);
+    expect(healthRes.status).toBe(200);
+    const health = (await healthRes.json()) as { ok: boolean; runtime: string; readOnly: boolean };
+    expect(health).toMatchObject({ ok: true, runtime: 'cloudflare', readOnly: true });
+
+    // 2. /.well-known/appspecific/com.tesla.3p.public-key.pem (404 before keys generated)
+    const wkRes = await worker.fetch(
+      new Request(`https://ot.example${WELL_KNOWN_PUBLIC_KEY_PATH}`),
+      env,
+      dummyCtx,
+    );
+    expect(wkRes.status).toBe(404);
+
+    // 3. Non-API SPA route falls back to env.ASSETS.fetch
+    const spaRes = await worker.fetch(new Request('https://ot.example/dashboard'), env, dummyCtx);
+    expect(spaRes.status).toBe(200);
+    expect(assetRequestedPath).toBe('/dashboard');
+    expect(await spaRes.text()).toContain('SPA');
+
+    close();
+  });
+});

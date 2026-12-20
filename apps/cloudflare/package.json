@@ -1,0 +1,27 @@
+{
+  "name": "@opentelematics/cloudflare",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "private": true,
+  "main": "./dist/index.js",
+  "dependencies": {
+    "@opentelematics/core": "*",
+    "@opentelematics/provider-simulator": "*",
+    "@opentelematics/provider-tesla": "*",
+    "@opentelematics/server": "*",
+    "@opentelematics/storage": "*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250303.0",
+    "wrangler": "^4.14.0"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev",
+    "check:bundle": "wrangler deploy --dry-run --outdir .wrangler-dry-run",
+    "d1:migrate:local": "wrangler d1 migrations apply DB --local",
+    "d1:migrate:remote": "wrangler d1 migrations apply DB --remote"
+  }
+}

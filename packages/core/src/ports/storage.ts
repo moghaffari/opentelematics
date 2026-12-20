@@ -1,0 +1,234 @@
+import type {
+  AlertRecord,
+  ApiUsageRecord,
+  AppSetting,
+  AuditLogEntry,
+  AutoTagRule,
+  CanonicalSnapshot,
+  ChargeSession,
+  CommandAuditEntry,
+  DomainEvent,
+  Drive,
+  DriveTag,
+  Geofence,
+  MaintenanceRecord,
+  MaintenanceReminder,
+  ParkingSession,
+  PersonalAccessToken,
+  Position,
+  ProviderCredential,
+  ShareLink,
+  Tariff,
+  User,
+  Vehicle,
+} from '../types/canonical.js';
+
+export interface DateRangeQuery {
+  from?: number;
+  to?: number;
+  limit?: number;
+  offset?: number;
+}
+
+export interface StorageAdapter {
+  // Vehicles
+  upsertVehicle(vehicle: Vehicle): Promise<void>;
+  getVehicle(id: string): Promise<Vehicle | null>;
+  getVehicleByExternalId(providerId: string, externalId: string): Promise<Vehicle | null>;
+  listVehicles(): Promise<Vehicle[]>;
+  deleteVehicle(id: string): Promise<void>;
+
+  // Snapshots
+  saveSnapshot(snapshot: CanonicalSnapshot): Promise<void>;
+  getLatestSnapshot(vehicleId: string): Promise<CanonicalSnapshot | null>;
+  listSnapshots(vehicleId: string, query?: DateRangeQuery): Promise<CanonicalSnapshot[]>;
+  listSnapshotsBetween(
+    vehicleId: string,
+    fromIso: string | number,
+    toIso: string | number,
+  ): Promise<CanonicalSnapshot[]>;
+
+  // Positions
+  savePosition(position: Position): Promise<void>;
+  savePositions(positions: Position[]): Promise<void>;
+  listPositions(vehicleId: string, query?: DateRangeQuery & { driveId?: string }): Promise<Position[]>;
+  listPositionsForYear(
+    vehicleId: string,
+    fromMs: number,
+    toMs: number,
+    limit?: number,
+  ): Promise<Position[]>;
+
+  // Drives
+  upsertDrive(drive: Drive): Promise<void>;
+  getDrive(id: string): Promise<Drive | null>;
+  getActiveDrive(vehicleId: string): Promise<Drive | null>;
+  listDrives(vehicleId: string, query?: DateRangeQuery & { tag?: DriveTag }): Promise<Drive[]>;
+  updateDriveLogbook(id: string, patch: { tag?: DriveTag; notes?: string | null }): Promise<void>;
+
+  // Charge Sessions
+  upsertChargeSession(session: ChargeSession): Promise<void>;
+  getChargeSession(id: string): Promise<ChargeSession | null>;
+  getChargeSessionById(id: string): Promise<ChargeSession | null>;
+  getActiveChargeSession(vehicleId: string): Promise<ChargeSession | null>;
+  listChargeSessions(
+    vehicleId: string,
+    query?: DateRangeQuery & { tag?: DriveTag },
+  ): Promise<ChargeSession[]>;
+  updateChargeSession(
+    id: string,
+    patch: {
+      cost?: number | null;
+      currency?: string | null;
+      tariffName?: string | null;
+      tag?: DriveTag;
+      notes?: string | null;
+      invoiceNumber?: string | null;
+      receiptFilename?: string | null;
+      receiptMimeType?: string | null;
+      receiptData?: string | null;
+      solarSharePct?: number | null;
+    },
+  ): Promise<void>;
+
+  // Parking Sessions
+  upsertParkingSession(session: ParkingSession): Promise<void>;
+  getActiveParkingSession(vehicleId: string): Promise<ParkingSession | null>;
+  listParkingSessions(
+    vehicleId: string,
+    query?: DateRangeQuery | number,
+  ): Promise<ParkingSession[]>;
+
+  // Alerts
+  insertAlert(alert: AlertRecord): Promise<void>;
+  listAlerts(
+    vehicleId?: string,
+    opts?: DateRangeQuery & { unacknowledgedOnly?: boolean },
+  ): Promise<AlertRecord[]>;
+  acknowledgeAlert(id: string, acknowledgedAt?: number): Promise<void>;
+
+  // Audit Logs
+  insertAuditLog(entry: AuditLogEntry): Promise<void>;
+  listAuditLogs(query?: DateRangeQuery | number): Promise<AuditLogEntry[]>;
+
+  // Personal Access Tokens (API Tokens)
+  insertApiToken(token: PersonalAccessToken): Promise<void>;
+  listApiTokens(userId: string): Promise<PersonalAccessToken[]>;
+  getApiTokenByHash(tokenHash: string): Promise<PersonalAccessToken | null>;
+  touchApiToken(id: string, usedAt?: number): Promise<void>;
+  revokeApiToken(id: string, revokedAt?: number, userId?: string): Promise<boolean>;
+
+  // Security Hardening (TOTP anti-replay, JWT revocation, persistent rate limiting)
+  recordTotpStepIfNewer(userId: string, step: number, now?: number): Promise<boolean>;
+  revokeSessionJti(jti: string, expiresAt: number, now?: number): Promise<void>;
+  isSessionJtiRevoked(jti: string, now?: number): Promise<boolean>;
+  consumeRateLimit(
+    key: string,
+    maxAttempts: number,
+    windowMs: number,
+    now?: number,
+  ): Promise<{ allowed: boolean; retryAfterSec: number }>;
+
+  // Data Retention / Privacy
+  pruneTelemetryBefore(
+    cutoffIso: string | number,
+  ): Promise<{ deletedSnapshots: number; deletedPositions: number }>;
+
+  // Command Audit
+  saveCommandAudit(entry: CommandAuditEntry): Promise<void>;
+  listCommandAudit(vehicleId?: string, query?: DateRangeQuery): Promise<CommandAuditEntry[]>;
+
+  // API Usage
+  recordApiUsage(record: ApiUsageRecord): Promise<void>;
+  listApiUsage(providerId: string, query?: DateRangeQuery): Promise<ApiUsageRecord[]>;
+
+  // Users
+  createUser(user: User): Promise<void>;
+  upsertUser(user: User): Promise<void>;
+  getUserById(id: string): Promise<User | null>;
+  getUserByEmail(email: string): Promise<User | null>;
+  getUserByProviderSubject(authProvider: string, authSubject: string): Promise<User | null>;
+  updateUserMfa(
+    userId: string,
+    mfa: {
+      mfaEnabled: boolean;
+      mfaSecretEncrypted: string | null;
+      mfaRecoveryHashesJson: string | null;
+      updatedAt?: number;
+    },
+  ): Promise<void>;
+  listUsers(): Promise<User[]>;
+
+  // Settings
+  getSetting(key: string): Promise<AppSetting | null>;
+  setSetting(key: string, valueJson: string, updatedAt?: number): Promise<void>;
+  deleteSetting(key: string): Promise<void>;
+
+  // Provider Credentials (encrypted at rest)
+  upsertProviderCredential(cred: ProviderCredential): Promise<void>;
+  getProviderCredential(id: string): Promise<ProviderCredential | null>;
+  listProviderCredentials(providerId?: string): Promise<ProviderCredential[]>;
+  deleteProviderCredential(id: string): Promise<void>;
+
+  // Geofences
+  upsertGeofence(geofence: Geofence): Promise<void>;
+  listGeofences(): Promise<Geofence[]>;
+  deleteGeofence(id: string): Promise<void>;
+
+  // Tariffs
+  upsertTariff(tariff: Tariff): Promise<void>;
+  listTariffs(): Promise<Tariff[]>;
+  deleteTariff(id: string): Promise<void>;
+
+  // Auto-Tag Rules
+  listAutoTagRules(): Promise<AutoTagRule[]>;
+  upsertAutoTagRule(rule: AutoTagRule): Promise<void>;
+  deleteAutoTagRule(id: string): Promise<void>;
+
+  // Maintenance Records & Reminders
+  listMaintenanceRecords(vehicleId: string): Promise<MaintenanceRecord[]>;
+  upsertMaintenanceRecord(record: MaintenanceRecord): Promise<void>;
+  deleteMaintenanceRecord(id: string, vehicleId: string): Promise<boolean>;
+  listMaintenanceReminders(vehicleId: string): Promise<MaintenanceReminder[]>;
+  upsertMaintenanceReminder(reminder: MaintenanceReminder): Promise<void>;
+  deleteMaintenanceReminder(id: string, vehicleId: string): Promise<boolean>;
+
+  // Expiring Share Links
+  insertShareLink(link: ShareLink): Promise<void>;
+  listShareLinks(vehicleId: string): Promise<ShareLink[]>;
+  getShareLinkByHash(tokenHash: string): Promise<ShareLink | null>;
+  revokeShareLink(id: string, revokedAt?: number, vehicleId?: string): Promise<boolean>;
+}
+
+export interface CacheAdapter {
+  get<T = unknown>(key: string): Promise<T | null>;
+  set<T = unknown>(key: string, value: T, ttlSec?: number): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+export type RealtimeMessage =
+  | DomainEvent
+  | {
+      type: 'snapshot';
+      vehicleId: string;
+      snapshot: CanonicalSnapshot;
+      timestamp: number;
+    };
+
+export interface RealtimePublisher {
+  publish(vehicleId: string, message: RealtimeMessage): Promise<void>;
+}
+
+export interface NotificationPayload {
+  title: string;
+  body: string;
+  severity: 'info' | 'warning' | 'critical';
+  vehicleId?: string;
+  code?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface Notifier {
+  readonly id: string;
+  send(payload: NotificationPayload): Promise<void>;
+}

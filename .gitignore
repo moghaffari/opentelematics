@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Local databases
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Cloudflare Wrangler
+.wrangler/
+.wrangler-dry-run/
+apps/cloudflare/wrangler.toml
+
+# Test & coverage
+coverage/
+
+# OS & editor
+.DS_Store
+.idea/
+.vscode/
+*.log

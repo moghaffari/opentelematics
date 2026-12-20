@@ -1,0 +1,13 @@
+{
+  "version": "2025-01-01",
+  "currency": "USD",
+  "monthlyCreditUsd": 0,
+  "costPerCall": {
+    "vehicle_data": 0.005,
+    "wake_up": 0,
+    "command": 0,
+    "stream_signal": 0,
+    "vehicle_list": 0
+  },
+  "notes": "Smartcar API v2.0 read-only telemetry pricing model (per-vehicle / per-request estimate; no wake or command calls)."
+}

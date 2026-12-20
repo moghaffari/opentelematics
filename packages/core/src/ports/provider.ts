@@ -1,0 +1,107 @@
+import type {
+  ApiCallType,
+  CanonicalCommand,
+  CanonicalSnapshot,
+  Capability,
+  CommandResult,
+  VehicleOnlineState,
+  VehicleRef,
+} from '../types/canonical.js';
+
+export type AuthStrategy =
+  | 'oauth2-pkce'
+  | 'api-key'
+  | 'username-password-unofficial'
+  | 'none';
+
+export interface PricingModel {
+  version: string;
+  currency: 'USD';
+  monthlyCreditUsd: number;
+  costPerCall: Record<ApiCallType, number>;
+  notes?: string;
+}
+
+export type StreamProtocol = 'mtls-ws' | 'webhook' | 'sse' | 'mqtt' | 'bridge';
+
+export interface StreamingSupport {
+  supported: boolean;
+  protocols: StreamProtocol[];
+  ingest?(payload: unknown, headers?: Record<string, string>): Promise<CanonicalSnapshot[]>;
+}
+
+export interface VehicleInfo {
+  externalId: string;
+  vin?: string | null;
+  displayName: string;
+  make: string;
+  model?: string | null;
+  year?: number | null;
+  trim?: string | null;
+  color?: string | null;
+  onlineState: VehicleOnlineState;
+  extensions?: Record<string, unknown>;
+}
+
+export interface SnapshotOptions {
+  includeLocation?: boolean;
+  endpoints?: string[];
+}
+
+/**
+ * Multi-brand vehicle provider contract.
+ * Adding a new OEM or aggregator only requires implementing this interface
+ * and registering it with `ProviderRegistry`.
+ */
+export interface VehicleProvider {
+  readonly id: string;
+  readonly name: string;
+  readonly auth: AuthStrategy;
+  /** False for unofficial / reverse-engineered community providers. */
+  readonly official: boolean;
+  readonly pricing?: PricingModel;
+  readonly stream?: StreamingSupport;
+
+  capabilities(vehicle: VehicleRef): Capability[];
+  listVehicles(): Promise<VehicleInfo[]>;
+  /** Must NOT wake a sleeping vehicle. */
+  getOnlineState(vehicle: VehicleRef): Promise<VehicleOnlineState>;
+  getSnapshot(vehicle: VehicleRef, opts?: SnapshotOptions): Promise<CanonicalSnapshot>;
+  wake?(vehicle: VehicleRef): Promise<void>;
+  execute?(vehicle: VehicleRef, command: CanonicalCommand): Promise<CommandResult>;
+}
+
+export class ProviderRegistry {
+  private readonly providers = new Map<string, VehicleProvider>();
+
+  register(provider: VehicleProvider): void {
+    if (this.providers.has(provider.id)) {
+      throw new Error(`Provider "${provider.id}" is already registered`);
+    }
+    this.providers.set(provider.id, provider);
+  }
+
+  unregister(providerId: string): boolean {
+    return this.providers.delete(providerId);
+  }
+
+  get(providerId: string): VehicleProvider | undefined {
+    return this.providers.get(providerId);
+  }
+
+  getOrThrow(providerId: string): VehicleProvider {
+    const provider = this.providers.get(providerId);
+    if (!provider) {
+      throw new Error(`Provider "${providerId}" is not registered`);
+    }
+    return provider;
+  }
+
+  list(): VehicleProvider[] {
+    return Array.from(this.providers.values());
+  }
+
+  has(providerId: string): boolean {
+    return this.providers.has(providerId);
+  }
+}

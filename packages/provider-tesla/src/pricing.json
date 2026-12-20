@@ -1,0 +1,13 @@
+{
+  "version": "2025-02-01",
+  "currency": "USD",
+  "monthlyCreditUsd": 10,
+  "costPerCall": {
+    "vehicle_data": 0.002,
+    "wake_up": 0.02,
+    "command": 0.001,
+    "stream_signal": 0.000006666666666666667,
+    "vehicle_list": 0
+  },
+  "notes": "Tesla Fleet API pay-per-use pricing: vehicle_data $1/500, wake_up $1/50, command $1/1000, stream_signal $1/150000, vehicle_list $0, with $10/month free credit."
+}

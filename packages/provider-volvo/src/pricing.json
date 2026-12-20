@@ -1,0 +1,13 @@
+{
+  "version": "2025-09-12",
+  "currency": "USD",
+  "monthlyCreditUsd": 0,
+  "costPerCall": {
+    "vehicle_data": 0,
+    "wake_up": 0,
+    "command": 0,
+    "stream_signal": 0,
+    "vehicle_list": 0
+  },
+  "notes": "Volvo Cars Connected Vehicle API v2 & Energy API v2 — free personal EU Data Act / developer tier (strictly read-only)."
+}

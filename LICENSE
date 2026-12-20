@@ -1,0 +1,35 @@
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+OpenTelematics — Open-Source Read-Only Vehicle Telemetry Platform
+Copyright (C) 2026 OpenTelematics Contributors
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/agpl-3.0.html>.
+
+---
+
+License Summary (GNU Affero General Public License v3.0):
+
+- Freedom to run, study, share, and modify this software for any purpose.
+- Copyleft & Network Interaction: If you modify this software and make it
+  available to users over a network (e.g., as a hosted web service or SaaS),
+  you must offer those users the Corresponding Source code of your modified
+  version under the GNU Affero General Public License v3.0 or later.
+- No Warranty: This software is distributed WITHOUT ANY WARRANTY; without
+  even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
+  PURPOSE.
+
+Official full text of the GNU Affero General Public License, Version 3
+(19 November 2007):
+https://www.gnu.org/licenses/agpl-3.0.txt
+https://www.gnu.org/licenses/agpl-3.0.html

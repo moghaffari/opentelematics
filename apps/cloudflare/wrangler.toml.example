@@ -1,0 +1,53 @@
+name = "opentelematics"
+main = "src/index.ts"
+compatibility_date = "2025-03-01"
+compatibility_flags = ["fetch_redirect_error"]
+workers_dev = false
+preview_urls = false
+
+# Replace with your own Cloudflare custom domain (or remove `routes` and set `workers_dev = true`)
+routes = [
+  { pattern = "telemetry.example.com", custom_domain = true }
+]
+
+[observability]
+enabled = true
+
+[vars]
+DEMO_MODE = "false"
+MFA_ISSUER = "OpenTelematics"
+PUBLIC_BASE_URL = "https://telemetry.example.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "opentelematics"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "CONFIG_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[[durable_objects.bindings]]
+name = "VEHICLE_DO"
+class_name = "VehicleDurableObject"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["VehicleDurableObject"]
+
+[triggers]
+crons = ["* * * * *"]
+
+[assets]
+directory = "../web/dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/.well-known/*"]
+binding = "ASSETS"
+
+[env.demo]
+name = "opentelematics-demo"
+
+[env.demo.vars]
+DEMO_MODE = "true"
+MFA_ISSUER = "OpenTelematics Demo"

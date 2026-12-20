@@ -1,0 +1,394 @@
+import {
+  CostGovernor,
+  DEFAULT_ALERT_CONFIG,
+  DEFAULT_BUDGET_CONFIG,
+  DEFAULT_TESLA_PRICING,
+  POLLING_PRESETS,
+  VehicleStateMachine,
+  calculateChargeCost,
+  evaluateAutoTagRules,
+  evaluateSnapshotAlerts,
+  findMatchingGeofence,
+  findMatchingTariff,
+  type AlertConfig,
+  type BudgetConfig,
+  type BudgetStatus,
+  type CanonicalSnapshot,
+  type PollingConfig,
+  type PrivacyConfig,
+  type StateTransitionResult,
+  type Vehicle,
+  type VehicleOnlineState,
+} from '@opentelematics/core';
+import type { ServerDeps } from './types.js';
+
+export const BUDGET_CONFIG_SETTING_KEY = 'cost_governor.budget_config';
+export const ALERT_CONFIG_SETTING_KEY = 'alerts.config';
+export const PRIVACY_CONFIG_SETTING_KEY = 'privacy.config';
+
+export const DEFAULT_PRIVACY_CONFIG: PrivacyConfig = {
+  pauseLocationLogging: false,
+  retentionDays: null,
+};
+
+export async function loadPrivacyConfig(
+  deps: Pick<ServerDeps, 'storage'>,
+): Promise<PrivacyConfig> {
+  const setting = await deps.storage.getSetting(PRIVACY_CONFIG_SETTING_KEY);
+  if (!setting) {
+    return { ...DEFAULT_PRIVACY_CONFIG };
+  }
+  try {
+    const parsed = JSON.parse(setting.valueJson) as Partial<PrivacyConfig>;
+    return {
+      pauseLocationLogging: Boolean(parsed.pauseLocationLogging),
+      retentionDays:
+        typeof parsed.retentionDays === 'number' &&
+        Number.isFinite(parsed.retentionDays) &&
+        parsed.retentionDays > 0
+          ? Math.floor(parsed.retentionDays)
+          : null,
+    };
+  } catch {
+    return { ...DEFAULT_PRIVACY_CONFIG };
+  }
+}
+
+export async function loadAlertConfig(deps: Pick<ServerDeps, 'storage'>): Promise<AlertConfig> {
+  const setting = await deps.storage.getSetting(ALERT_CONFIG_SETTING_KEY);
+  if (!setting) {
+    return { ...DEFAULT_ALERT_CONFIG };
+  }
+  try {
+    const parsed = JSON.parse(setting.valueJson) as Partial<AlertConfig>;
+    return { ...DEFAULT_ALERT_CONFIG, ...parsed };
+  } catch {
+    return { ...DEFAULT_ALERT_CONFIG };
+  }
+}
+
+export async function loadBudgetConfig(deps: Pick<ServerDeps, 'storage'>): Promise<BudgetConfig> {
+  const setting = await deps.storage.getSetting(BUDGET_CONFIG_SETTING_KEY);
+  if (!setting) {
+    return { ...DEFAULT_BUDGET_CONFIG };
+  }
+  try {
+    const parsed = JSON.parse(setting.valueJson) as Partial<BudgetConfig>;
+    return { ...DEFAULT_BUDGET_CONFIG, ...parsed };
+  } catch {
+    return { ...DEFAULT_BUDGET_CONFIG };
+  }
+}
+
+export function getPollingConfigForVehicle(vehicle: Vehicle): PollingConfig {
+  const profile = vehicle.pollingProfile === 'custom' ? 'frugal' : vehicle.pollingProfile;
+  const preset = POLLING_PRESETS[profile] ?? POLLING_PRESETS.frugal;
+  return {
+    ...preset,
+    parkedBackoffSec: [...preset.parkedBackoffSec],
+  };
+}
+
+export async function getOrCreateStateMachine(
+  deps: Pick<ServerDeps, 'storage' | 'stateMachines'>,
+  vehicle: Vehicle,
+): Promise<VehicleStateMachine> {
+  const map = deps.stateMachines;
+  const existing = map?.get(vehicle.id);
+  if (existing) {
+    return existing;
+  }
+
+  const [lastSnapshot, activeDrive, activeCharge, activeParking] = await Promise.all([
+    deps.storage.getLatestSnapshot(vehicle.id),
+    deps.storage.getActiveDrive(vehicle.id),
+    deps.storage.getActiveChargeSession(vehicle.id),
+    deps.storage.getActiveParkingSession(vehicle.id),
+  ]);
+
+  const machine = new VehicleStateMachine({
+    vehicleId: vehicle.id,
+    nominalBatteryCapacityKwh: vehicle.nominalBatteryCapacityKwh ?? null,
+    initialState: {
+      state: vehicle.state,
+      onlineState: vehicle.onlineState,
+      lastSnapshot,
+      activeDrive,
+      activeCharge,
+      activeParking,
+      lastUpdatedAt: vehicle.lastSeenAt ?? vehicle.updatedAt,
+    },
+  });
+
+  map?.set(vehicle.id, machine);
+  return machine;
+}
+
+export interface PollVehicleResult {
+  polled: boolean;
+  skipped: boolean;
+  reason?: string;
+  onlineState: VehicleOnlineState;
+  vehicle: Vehicle;
+  snapshot?: CanonicalSnapshot;
+  transition?: StateTransitionResult;
+  nextPollDelaySec: number | null;
+}
+
+/**
+ * Strictly READ-ONLY, sleep-safe poll for a single vehicle.
+ *
+ * 1. Calls `provider.getOnlineState(vehicle)` first (non-waking).
+ * 2. If `asleep` or `offline`, refuses to call `getSnapshot` and NEVER calls `wake`.
+ * 3. Checks `CostGovernor` budget before making a `vehicle_data` call.
+ * 4. Runs `VehicleStateMachine.processSnapshot`, persists sessions/positions/snapshots,
+ *    and publishes realtime events.
+ */
+export async function pollVehicleOnce(
+  deps: ServerDeps,
+  vehicle: Vehicle,
+  options?: { source?: 'poll' | 'manual' },
+): Promise<PollVehicleResult> {
+  const provider = deps.providers.get(vehicle.providerId);
+  if (!provider) {
+    return {
+      polled: false,
+      skipped: true,
+      reason: `Provider "${vehicle.providerId}" is not registered`,
+      onlineState: vehicle.onlineState,
+      vehicle,
+      nextPollDelaySec: null,
+    };
+  }
+
+  const now = deps.now ? deps.now() : Date.now();
+  const governor = deps.costGovernor ?? new CostGovernor();
+  const pricing = provider.pricing ?? DEFAULT_TESLA_PRICING;
+  const budgetConfig = await loadBudgetConfig(deps);
+  const usageRecords = await deps.storage.listApiUsage(provider.id);
+  const budgetStatus = governor.evaluateBudget({
+    providerId: provider.id,
+    usageRecords,
+    pricing,
+    budget: budgetConfig,
+    nowMs: now,
+  });
+
+  const pollingConfig = getPollingConfigForVehicle(vehicle);
+  const machine = await getOrCreateStateMachine(deps, vehicle);
+
+  // Step 1: Non-waking online state check
+  const onlineState = await provider.getOnlineState(vehicle);
+
+  if (onlineState === 'asleep' || onlineState === 'offline') {
+    const transition = machine.processOnlineState(onlineState, now, pollingConfig, budgetStatus);
+    const updatedVehicle: Vehicle = {
+      ...vehicle,
+      onlineState,
+      state: transition.nextState,
+      updatedAt: now,
+    };
+
+    await persistTransition(deps, updatedVehicle, null, transition);
+
+    return {
+      polled: false,
+      skipped: true,
+      reason: `Vehicle is ${onlineState}; read-only mode never wakes sleeping or offline vehicles.`,
+      onlineState,
+      vehicle: updatedVehicle,
+      transition,
+      nextPollDelaySec: transition.nextPollDelaySec,
+    };
+  }
+
+  // Step 2: Cost Governor budget gate
+  const permission = governor.canMakeCall('vehicle_data', budgetStatus, {
+    userInitiated: options?.source === 'manual',
+  });
+  if (!permission.allowed) {
+    return {
+      polled: false,
+      skipped: true,
+      reason: permission.reason ?? 'Polling paused by Cost Governor',
+      onlineState,
+      vehicle,
+      nextPollDelaySec: null,
+    };
+  }
+
+  // Step 3: Fetch snapshot (read-only), respecting Location Privacy config
+  const privacyConfig = await loadPrivacyConfig(deps);
+  const snapshot = await provider.getSnapshot(vehicle, {
+    includeLocation: !privacyConfig.pauseLocationLogging,
+  });
+  if (privacyConfig.pauseLocationLogging) {
+    delete snapshot.location;
+  }
+  if (options?.source === 'manual') {
+    snapshot.source = 'manual';
+  }
+  if (!snapshot.id) {
+    snapshot.id = crypto.randomUUID();
+  }
+
+  // Record API usage
+  const usageRecord = governor.createUsageRecord({
+    id: crypto.randomUUID(),
+    providerId: provider.id,
+    vehicleId: vehicle.id,
+    callType: 'vehicle_data',
+    count: 1,
+    timestamp: snapshot.timestamp,
+    pricing,
+  });
+  await deps.storage.recordApiUsage(usageRecord);
+
+  // Step 4: State machine transition & persistence
+  const transition = machine.processSnapshot(snapshot, pollingConfig, budgetStatus);
+  const updatedVehicle: Vehicle = {
+    ...vehicle,
+    onlineState: snapshot.onlineState,
+    state: transition.nextState,
+    odometerKm: snapshot.drive?.odometerKm ?? vehicle.odometerKm ?? null,
+    nominalBatteryCapacityKwh:
+      snapshot.battery?.capacityKwh ?? vehicle.nominalBatteryCapacityKwh ?? null,
+    lastSeenAt: snapshot.timestamp,
+    updatedAt: now,
+  };
+
+  await persistTransition(deps, updatedVehicle, snapshot, transition, budgetStatus, now);
+
+  return {
+    polled: true,
+    skipped: false,
+    onlineState: snapshot.onlineState,
+    vehicle: updatedVehicle,
+    snapshot,
+    transition,
+    nextPollDelaySec: transition.nextPollDelaySec,
+  };
+}
+
+export async function persistTransition(
+  deps: Pick<ServerDeps, 'storage' | 'realtime' | 'eventHub'>,
+  vehicle: Vehicle,
+  snapshot: CanonicalSnapshot | null,
+  transition: StateTransitionResult,
+  budgetStatus?: BudgetStatus,
+  nowMs: number = Date.now(),
+): Promise<void> {
+  await deps.storage.upsertVehicle(vehicle);
+
+  if (snapshot) {
+    await deps.storage.saveSnapshot(snapshot);
+    deps.eventHub?.emit({
+      type: 'snapshot',
+      vehicleId: vehicle.id,
+      snapshot,
+      timestamp: snapshot.timestamp,
+    });
+  }
+  if (transition.positionToSave) {
+    await deps.storage.savePosition(transition.positionToSave);
+  }
+  const needsAutoTag = transition.drivesToSave.some(
+    (d) => d.status === 'completed' && d.tag === 'untagged',
+  );
+  const needsTariffLookup = transition.chargesToSave.some(
+    (c) => c.status === 'completed' && c.cost == null && c.energyAddedKwh > 0,
+  );
+  const [geofences, autoTagRules, tariffs] =
+    needsAutoTag || needsTariffLookup
+      ? await Promise.all([
+          deps.storage.listGeofences(),
+          needsAutoTag ? deps.storage.listAutoTagRules() : Promise.resolve([]),
+          needsTariffLookup ? deps.storage.listTariffs() : Promise.resolve([]),
+        ])
+      : [[], [], []];
+
+  for (const drive of transition.drivesToSave) {
+    let enrichedDrive = drive;
+    if (drive.status === 'completed' && drive.tag === 'untagged' && autoTagRules.length > 0) {
+      const match = evaluateAutoTagRules(drive, geofences, autoTagRules);
+      if (match) {
+        enrichedDrive = { ...drive, tag: match.tag };
+      }
+    }
+    await deps.storage.upsertDrive(enrichedDrive);
+  }
+
+  for (const charge of transition.chargesToSave) {
+    let enriched = charge;
+    if (charge.status === 'completed' && charge.cost == null && charge.energyAddedKwh > 0) {
+      let geofenceId = charge.geofenceId ?? null;
+      let address = charge.address ?? null;
+      if (geofenceId === null && charge.latitude != null && charge.longitude != null) {
+        const matchedGeofence = findMatchingGeofence(charge.latitude, charge.longitude, geofences);
+        if (matchedGeofence) {
+          geofenceId = matchedGeofence.id;
+          if (!address) {
+            address = matchedGeofence.name;
+          }
+        }
+      }
+      const matchedTariff = findMatchingTariff(geofenceId, tariffs);
+      if (matchedTariff) {
+        const calc = calculateChargeCost(charge.energyAddedKwh, matchedTariff, {
+          startedAt: charge.startedAt,
+          endedAt: charge.endedAt ?? undefined,
+        });
+        enriched = {
+          ...charge,
+          geofenceId,
+          address,
+          cost: calc.cost,
+          currency: calc.currency,
+          tariffName: calc.tariffName,
+        };
+      } else if (geofenceId !== charge.geofenceId || address !== charge.address) {
+        enriched = { ...charge, geofenceId, address };
+      }
+    }
+    await deps.storage.upsertChargeSession(enriched);
+  }
+
+  for (const parking of transition.parkingsToSave) {
+    await deps.storage.upsertParkingSession(parking);
+  }
+
+  // Evaluate snapshot alerts and persist any triggered alert records
+  if (snapshot) {
+    const alertConfig = await loadAlertConfig(deps);
+    const alerts = evaluateSnapshotAlerts({
+      vehicleId: vehicle.id,
+      snapshot,
+      state: transition.nextState,
+      config: alertConfig,
+      budgetStatus,
+      nowMs,
+    });
+    for (const alert of alerts) {
+      await deps.storage.insertAlert(alert);
+      deps.eventHub?.emit({
+        type: 'alert',
+        alert,
+        timestamp: alert.createdAt,
+      });
+    }
+  }
+
+  if (deps.realtime) {
+    if (snapshot) {
+      await deps.realtime.publish(vehicle.id, {
+        type: 'snapshot',
+        vehicleId: vehicle.id,
+        snapshot,
+        timestamp: snapshot.timestamp,
+      });
+    }
+    for (const event of transition.events) {
+      await deps.realtime.publish(vehicle.id, event);
+    }
+  }
+}

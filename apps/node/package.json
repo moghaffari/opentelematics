@@ -1,0 +1,22 @@
+{
+  "name": "@opentelematics/node",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "private": true,
+  "main": "./dist/index.js",
+  "dependencies": {
+    "@hono/node-server": "^1.13.8",
+    "@opentelematics/core": "*",
+    "@opentelematics/provider-simulator": "*",
+    "@opentelematics/provider-tesla": "*",
+    "@opentelematics/server": "*",
+    "@opentelematics/storage": "*",
+    "hono": "^4.7.0"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/index.js"
+  }
+}

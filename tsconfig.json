@@ -1,0 +1,15 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/storage" },
+    { "path": "./packages/provider-tesla" },
+    { "path": "./packages/provider-smartcar" },
+    { "path": "./packages/provider-volvo" },
+    { "path": "./packages/provider-simulator" },
+    { "path": "./packages/provider-conformance" },
+    { "path": "./packages/server" },
+    { "path": "./apps/cloudflare" },
+    { "path": "./apps/node" }
+  ]
+}
