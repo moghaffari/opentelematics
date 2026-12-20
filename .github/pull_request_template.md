@@ -10,5 +10,5 @@
 
 - [ ] It stays read-only: no vehicle commands and no waking of sleeping cars
 - [ ] Tests are added or updated for changed behavior
-- [ ] `npm run typecheck` and `npm test` pass
+- [ ] The commands in [CONTRIBUTING.md](https://github.com/moghaffari/opentelematics/blob/main/CONTRIBUTING.md#setup) pass
 - [ ] No VINs, locations, tokens or other private data in code, tests or screenshots

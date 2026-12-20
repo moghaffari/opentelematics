@@ -12,6 +12,7 @@ npm run build
 npm run typecheck
 npm test
 npm run build -w @opentelematics/web
+npm run build -w @opentelematics/demo
 ```
 
 CI runs the same commands on every pull request. See the [README](./README.md) to run the simulator demo without a car or API key.

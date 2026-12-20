@@ -27,8 +27,8 @@ body:
       label: Where do you run it?
       options:
         - Cloudflare Workers
-        - Docker
-        - Raspberry Pi script
+        - Docker (your own setup)
+        - Raspberry Pi (install-pi.sh)
         - Node.js directly
         - Browser demo
     validations:
@@ -48,12 +48,17 @@ body:
     id: version
     attributes:
       label: Version
-      description: Commit hash (`git rev-parse --short HEAD`) and your browser, if it is a display problem.
+      description: Commit hash (`git rev-parse --short HEAD`). No git? Write the date you downloaded it. Leave this empty for the browser demo.
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      description: Only for display problems, for example "Safari on iPhone".
   - type: textarea
     id: logs
     attributes:
       label: Logs
-      description: Check them for private data first.
+      description: Logs can contain your VIN, for example inside a Volvo address (`/vehicles/<VIN>/...`) or a vehicle ID. Replace it with XXX before you paste.
       render: text
   - type: checkboxes
     id: privacy

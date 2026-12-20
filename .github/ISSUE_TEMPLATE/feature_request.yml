@@ -5,8 +5,11 @@ body:
   - type: markdown
     attributes:
       value: |
+        **Issues are public.** Remove VINs, locations, email addresses, tokens and your own domain from text and screenshots.
+        Found a security problem? [Report it privately](https://github.com/moghaffari/opentelematics/security/advisories/new) instead.
+
         OpenTelematics is strictly read-only: features that send commands to a car or wake it up are not accepted.
-        The [PRD](https://github.com/moghaffari/opentelematics/blob/main/docs/PRD.md#implementation-status) lists what is already planned.
+        The [PRD](https://github.com/moghaffari/opentelematics/blob/main/docs/PRD.md#implementation-status) lists what is already planned. For a new brand, see the [provider guide](https://github.com/moghaffari/opentelematics/blob/main/docs/PROVIDER_GUIDE.md).
   - type: textarea
     id: problem
     attributes:
@@ -23,4 +26,4 @@ body:
     id: more
     attributes:
       label: Anything else?
-      description: Alternatives you tried, or links to a manufacturer's API documentation. Leave out VINs and locations.
+      description: Alternatives you tried, or links to a manufacturer's API documentation.
