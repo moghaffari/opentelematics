@@ -65,7 +65,7 @@ async function main(): Promise<void> {
   const dataDir = path.resolve(process.env.DATA_DIR ?? './data');
   const demoMode = (process.env.DEMO_MODE ?? 'false').toLowerCase() === 'true';
   const trustProxy = (process.env.TRUST_PROXY ?? 'false').toLowerCase() === 'true';
-  const pollTickSec = Math.max(10, Number(process.env.POLL_INTERVAL_SEC ?? 30));
+  const pollTickSec = Math.max(10, Number(process.env.POLL_INTERVAL_SEC ?? 10));
 
   const rawEncKey = process.env.ENCRYPTION_KEY?.trim() ?? '';
   const rawSessSecret = process.env.SESSION_SECRET?.trim() ?? '';

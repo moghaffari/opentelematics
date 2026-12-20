@@ -209,6 +209,34 @@ export const OPENAPI_SPEC = {
         responses: { '200': { description: 'text/csv' } },
       },
     },
+    '/api/polling': {
+      get: {
+        summary: 'Default and per-vehicle polling intervals with cost estimates (owner)',
+        responses: { '200': { description: 'Polling overview' } },
+      },
+    },
+    '/api/polling/estimate': {
+      post: {
+        summary: 'Estimate the monthly API cost of a polling choice without saving it (owner)',
+        responses: { '200': { description: 'Effective intervals and estimate' } },
+      },
+    },
+    '/api/polling/default': {
+      put: {
+        summary: 'Set the polling intervals used by vehicles without their own setting (owner)',
+        responses: { '200': { description: 'Polling overview' } },
+      },
+    },
+    '/api/polling/vehicles/{id}': {
+      put: {
+        summary: 'Set polling intervals for one vehicle (owner)',
+        responses: { '200': { description: 'Polling overview' } },
+      },
+      delete: {
+        summary: 'Make a vehicle use the default polling intervals again (owner)',
+        responses: { '200': { description: 'Polling overview' } },
+      },
+    },
     '/api/geofences': {
       get: {
         summary: 'List configured geofences',

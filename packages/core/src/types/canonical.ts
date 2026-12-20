@@ -366,9 +366,14 @@ export interface PollingConfig {
   chargingIntervalSec: number;
   /**
    * Escalating backoff delays (seconds) while parked & online.
-   * Once exhausted, polling stops completely so the vehicle can sleep.
+   * Once exhausted, checks continue every `parkedCheckIntervalSec`.
    */
   parkedBackoffSec: number[];
+  /**
+   * Seconds between `vehicle_data` checks of a car that stays awake while parked. Cars need
+   * roughly 15 minutes without data requests to fall asleep.
+   */
+  parkedCheckIntervalSec: number;
   /** Cheap non-waking heartbeat interval while asleep/offline. */
   asleepCheckIntervalSec: number;
   /** Minimum seconds between persisted GPS positions while driving. */

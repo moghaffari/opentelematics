@@ -1,15 +1,12 @@
 import type { ServerDeps } from './types.js';
 
 /**
- * How long a parked car that has used up its backoff is left without `vehicle_data` calls.
- * Cars need roughly 15 minutes without data requests to fall asleep. The online status
- * alone cannot reveal that an awake car has driven off, so one data check follows each
- * quiet window instead of stopping forever and missing the drive.
+ * Cron and timer ticks jitter by a few seconds, so a check is scheduled slightly early;
+ * otherwise it would slip to the following tick. Short intervals get proportionally less.
  */
-export const PARKED_QUIET_WINDOW_MS = 20 * 60_000;
-
-/** Cron and timer ticks jitter by a few seconds; treat a poll this close to due as due. */
-export const DUE_TOLERANCE_MS = 10_000;
+export function withTickTolerance(delayMs: number): number {
+  return delayMs - Math.min(10_000, delayMs * 0.2);
+}
 
 export const ERROR_RETRY_MS = 60_000;
 
@@ -17,7 +14,12 @@ export const ERROR_RETRY_MS = 60_000;
 export interface PollSchedule {
   /** Earliest time of the next check of any kind. */
   nextCheckAt: number;
-  /** While set and in the future, only non-waking online-status checks are allowed. */
+  /**
+   * Cars need about 15 minutes without data requests to fall asleep. The online status alone
+   * cannot reveal that an awake car has driven off, so one data check follows this window
+   * instead of stopping forever. While set and in the future, only non-waking online-status
+   * checks are allowed.
+   */
   quietUntil: number | null;
   /** Position in the parked backoff sequence. */
   parkedPollAttempt: number;

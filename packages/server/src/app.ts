@@ -41,6 +41,7 @@ import {
   type MaintenanceReminder,
   type PersonalAccessToken,
   type PollingProfileId,
+  type Vehicle,
   type PrivacyConfig,
   type SessionPayload,
   type ShareLink,
@@ -83,12 +84,24 @@ import {
   sendDigest,
 } from './digests.js';
 import { NTFY_TOPIC_RE, deliverNotification } from './notifications.js';
+import { loadPollSchedule, savePollSchedule } from './poll-schedule.js';
+import {
+  POLLING_PRESET_IDS,
+  buildPollingConfig,
+  getVehicleChoice,
+  intervalLimits,
+  loadPollingSettings,
+  parsePollingChoice,
+  resolvePollingConfig,
+  savePollingSettings,
+  setVehicleChoice,
+  type PollingChoice,
+} from './polling-config.js';
 import {
   ALERT_CONFIG_SETTING_KEY,
   BUDGET_CONFIG_SETTING_KEY,
   PRIVACY_CONFIG_SETTING_KEY,
   getOrCreateStateMachine,
-  getPollingConfigForVehicle,
   loadAlertConfig,
   loadBudgetConfig,
   loadPrivacyConfig,
@@ -125,12 +138,6 @@ const VOLVO_CONFIG_SETTING = 'volvo.onboarding_config';
 const VOLVO_OAUTH_STATE_PREFIX = 'volvo.oauth_state.';
 
 const VALID_TAGS: ReadonlySet<string> = new Set(['untagged', 'business', 'private']);
-const VALID_POLLING_PROFILES: ReadonlySet<string> = new Set([
-  'frugal',
-  'balanced',
-  'detailed',
-  'custom',
-]);
 const VALID_ROLES: readonly UserRole[] = ['owner', 'driver', 'viewer'];
 const VALID_MAINTENANCE_CATEGORIES: ReadonlySet<string> = new Set([
   'tires',
@@ -2896,6 +2903,103 @@ function validateOnboardingRedirectUri(
   // Cost Governor
   // ---------------------------------------------------------------------------
 
+  // ---------------------------------------------------------------------------
+  // Polling intervals: one default, optionally overridden per vehicle
+  // ---------------------------------------------------------------------------
+
+  function describePolling(choice: PollingChoice, providerId?: string) {
+    const config = buildPollingConfig(choice, runtime);
+    const pricing =
+      (providerId ? deps.providers.get(providerId)?.pricing : undefined) ?? TESLA_FLEET_PRICING;
+    return { choice, config, estimate: costGovernor.estimateMonthlyCost(config, pricing) };
+  }
+
+  /** Makes a new interval take effect now instead of after the previously scheduled wait. */
+  async function applyPollingChange(vehicles: readonly Vehicle[]): Promise<void> {
+    const now = nowFn();
+    for (const vehicle of vehicles) {
+      const schedule = await loadPollSchedule(resolvedDeps, vehicle.id);
+      if (!schedule) continue;
+      const config = await resolvePollingConfig(resolvedDeps, vehicle);
+      await savePollSchedule(
+        resolvedDeps,
+        vehicle.id,
+        {
+          ...schedule,
+          nextCheckAt: Math.min(schedule.nextCheckAt, now),
+          quietUntil:
+            schedule.quietUntil === null
+              ? null
+              : Math.min(schedule.quietUntil, now + config.parkedCheckIntervalSec * 1000),
+        },
+        now,
+      );
+    }
+  }
+
+  async function pollingOverview() {
+    const [settings, vehicles] = await Promise.all([
+      loadPollingSettings(resolvedDeps),
+      deps.storage.listVehicles(),
+    ]);
+    return {
+      limits: intervalLimits(runtime),
+      presets: POLLING_PRESET_IDS.map((profile) => describePolling({ profile })),
+      default: describePolling(settings.default),
+      vehicles: vehicles.map((vehicle) => {
+        const own = getVehicleChoice(settings, vehicle);
+        return {
+          vehicleId: vehicle.id,
+          displayName: vehicle.displayName,
+          usesDefault: own === null,
+          ...describePolling(own ?? settings.default, vehicle.providerId),
+        };
+      }),
+    };
+  }
+
+  app.get('/api/polling', requireAuthorized(['owner']), async (c) => c.json(await pollingOverview()));
+
+  app.post('/api/polling/estimate', requireAuthorized(['owner']), async (c) => {
+    const choice = parsePollingChoice(await c.req.json().catch(() => null), runtime);
+    if (typeof choice === 'string') {
+      return c.json({ error: 'INVALID_POLLING', message: choice }, 400);
+    }
+    return c.json(describePolling(choice, c.req.query('providerId')));
+  });
+
+  app.put('/api/polling/default', requireAuthorized(['owner']), async (c) => {
+    const choice = parsePollingChoice(await c.req.json().catch(() => null), runtime);
+    if (typeof choice === 'string') {
+      return c.json({ error: 'INVALID_POLLING', message: choice }, 400);
+    }
+    const settings = await loadPollingSettings(resolvedDeps);
+    await savePollingSettings(resolvedDeps, { ...settings, default: choice }, nowFn());
+    const vehicles = await deps.storage.listVehicles();
+    await applyPollingChange(vehicles.filter((v) => getVehicleChoice(settings, v) === null));
+    await recordAudit(c, 'polling.update', 'default', JSON.stringify(choice));
+    return c.json(await pollingOverview());
+  });
+
+  app.on(['PUT', 'DELETE'], '/api/polling/vehicles/:id', requireAuthorized(['owner']), async (c) => {
+    const vehicle = await deps.storage.getVehicle(c.req.param('id')!);
+    if (!vehicle) {
+      return c.json({ error: 'NOT_FOUND', message: 'Vehicle not found' }, 404);
+    }
+    let choice: PollingChoice | null = null;
+    if (c.req.method === 'PUT') {
+      const parsed = parsePollingChoice(await c.req.json().catch(() => null), runtime);
+      if (typeof parsed === 'string') {
+        return c.json({ error: 'INVALID_POLLING', message: parsed }, 400);
+      }
+      choice = parsed;
+    }
+    await setVehicleChoice(resolvedDeps, vehicle, choice, nowFn());
+    await applyPollingChange([vehicle]);
+    await recordAudit(c, 'polling.update', `vehicle:${vehicle.id}`, JSON.stringify(choice ?? 'default'));
+    return c.json(await pollingOverview());
+  });
+
   app.get('/api/budget', requireAuthorized(['owner']), async (c) => {
     const providerId = c.req.query('providerId') ?? 'tesla-fleet';
     const provider = deps.providers.get(providerId);
@@ -2976,19 +3080,21 @@ function validateOnboardingRedirectUri(
     if (body.vehicleId) {
       const vehicle = await deps.storage.getVehicle(body.vehicleId);
       if (vehicle) {
-        const nextProfile =
-          body.pollingProfile && VALID_POLLING_PROFILES.has(body.pollingProfile)
-            ? body.pollingProfile
-            : vehicle.pollingProfile;
         const nextEnabled =
           typeof body.pollingEnabled === 'boolean' ? body.pollingEnabled : vehicle.pollingEnabled;
 
         await deps.storage.upsertVehicle({
           ...vehicle,
-          pollingProfile: nextProfile,
           pollingEnabled: nextEnabled,
           updatedAt: now,
         });
+        // Presets only; custom intervals go through /api/polling
+        const choice = parsePollingChoice({ profile: body.pollingProfile }, runtime);
+        if (typeof choice !== 'string') {
+          const latest = (await deps.storage.getVehicle(vehicle.id)) ?? vehicle;
+          await setVehicleChoice(resolvedDeps, latest, choice, now);
+          await applyPollingChange([latest]);
+        }
       }
     }
 
@@ -3091,7 +3197,7 @@ function validateOnboardingRedirectUri(
 
     if (mode === 'asleep') {
       const machine = await getOrCreateStateMachine(resolvedDeps, vehicle);
-      const pollingConfig = getPollingConfigForVehicle(vehicle);
+      const pollingConfig = await resolvePollingConfig(resolvedDeps, vehicle);
       const transition = machine.processOnlineState('asleep', simulator.getNowMs(), pollingConfig);
       const updatedVehicle = {
         ...vehicle,

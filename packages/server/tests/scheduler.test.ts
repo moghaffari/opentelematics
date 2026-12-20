@@ -487,3 +487,122 @@ describe('demo to production and owner setup', () => {
     ).toBe(200);
   });
 });
+
+describe('configurable polling intervals', () => {
+  async function withOwner(overrides: Partial<ServerDeps> = {}) {
+    const t = await setup(overrides);
+    const app = createApp(t.deps);
+    const tokenFor = (role: 'owner' | 'viewer') =>
+      signSessionToken<SessionPayload>(
+        { sub: 'u1', email: 'o@example.com', role, authProvider: 'local', mfaVerified: true },
+        SECRET,
+        7 * 86_400,
+        START,
+      );
+    const tokens = { owner: await tokenFor('owner'), viewer: await tokenFor('viewer') };
+    const call = async (
+      method: string,
+      path: string,
+      body?: unknown,
+      role: 'owner' | 'viewer' = 'owner',
+    ) => {
+      const res = await app.request(path, {
+        method,
+        headers: { Authorization: `Bearer ${tokens[role]}`, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    const addCar = async (id: string, pollingProfile: Vehicle['pollingProfile'] = 'frugal') => {
+      const v1 = (await t.storage.getVehicle('v1'))!;
+      await t.storage.upsertVehicle({ ...v1, id, externalId: id, displayName: id, pollingProfile });
+    };
+    return { ...t, call, addCar };
+  }
+  const custom = (driving: number, charging = 300, parked = 1200) => ({
+    profile: 'custom',
+    drivingIntervalSec: driving,
+    chargingIntervalSec: charging,
+    parkedCheckIntervalSec: parked,
+  });
+  const driving = (overview: any) =>
+    Object.fromEntries(
+      overview.vehicles.map((v: any) => [v.vehicleId, v.config.drivingIntervalSec]),
+    );
+
+  it('applies the default to every car except those with their own setting', async () => {
+    const t = await withOwner();
+    await t.addCar('v2');
+    await t.addCar('legacy', 'detailed'); // chosen before defaults existed
+    expect(driving((await t.call('GET', '/api/polling')).body)).toEqual({ v1: 120, v2: 120, legacy: 30 });
+
+    await t.call('PUT', '/api/polling/vehicles/v2', custom(20));
+    const changed = await t.call('PUT', '/api/polling/default', { profile: 'balanced' });
+    expect(driving(changed.body)).toEqual({ v1: 60, v2: 20, legacy: 30 });
+
+    await t.call('DELETE', '/api/polling/vehicles/v2');
+    const reset = await t.call('DELETE', '/api/polling/vehicles/legacy');
+    expect(driving(reset.body)).toEqual({ v1: 60, v2: 60, legacy: 60 });
+
+    // A car may deliberately stay frugal while the default is faster
+    const own = await t.call('PUT', '/api/polling/vehicles/v2', { profile: 'frugal' });
+    expect(driving(own.body)).toEqual({ v1: 60, v2: 120, legacy: 60 });
+  });
+
+  it('polls at the custom interval, starting right away', async () => {
+    const t = await withOwner({ runtime: 'node' });
+    t.car.driving = true;
+    await t.tick(); // frugal: next check would be in 2 minutes
+    await t.call('PUT', '/api/polling/vehicles/v1', custom(20));
+    t.dataCalls.length = 0;
+    for (let i = 0; i < 12; i += 1) {
+      t.clock.now += 10_000;
+      await t.tick();
+    }
+    const gaps = t.dataCalls.slice(1).map((at, i) => (at - t.dataCalls[i]!) / 1000);
+    expect(t.dataCalls[0]).toBe(START + 10_000);
+    expect(gaps).toEqual([20, 20, 20, 20, 20]);
+  });
+
+  it('uses the custom parked interval and shortens a wait already in progress', async () => {
+    const t = await withOwner();
+    await t.call('PUT', '/api/polling/default', custom(120, 300, 7200));
+    await t.run(60);
+    const before = t.dataCalls.length;
+    await t.call('PUT', '/api/polling/default', custom(120, 300, 900));
+    await t.run(47);
+    expect(t.dataCalls.length - before).toBe(3);
+  });
+
+  it('enforces safe limits per runtime and owner access', async () => {
+    const node = await withOwner({ runtime: 'node' });
+    const cf = await withOwner({ runtime: 'cloudflare' });
+    const put = (t: typeof node, body: unknown) => t.call('PUT', '/api/polling/default', body);
+    expect((await put(node, custom(10))).status).toBe(200);
+    expect((await put(cf, custom(30))).status).toBe(400);
+    expect((await put(cf, custom(60))).status).toBe(200);
+    for (const bad of [custom(5), custom(12.5), custom(60, 300, 600), { profile: 'turbo' }, { profile: 'custom' }, null]) {
+      expect((await put(node, bad)).status).toBe(400);
+    }
+    expect((await node.call('PUT', '/api/polling/vehicles/nope', custom(60))).status).toBe(404);
+    expect((await node.call('PUT', '/api/polling/default', custom(60), 'viewer')).status).toBe(403);
+    expect((await node.call('GET', '/api/polling', undefined, 'viewer')).status).toBe(403);
+
+    // A preset faster than Cloudflare allows is shown and priced at its real rate
+    const detailed = (await cf.call('GET', '/api/polling')).body.presets.find(
+      (p: any) => p.choice.profile === 'detailed',
+    );
+    expect(detailed.config.drivingIntervalSec).toBe(60);
+  });
+
+  it('estimates cost without saving, and excludes calls the app never makes', async () => {
+    const t = await withOwner({ runtime: 'node' });
+    const fast = await t.call('POST', '/api/polling/estimate', custom(10));
+    const slow = await t.call('POST', '/api/polling/estimate', custom(120));
+    expect(fast.body.estimate.estimatedMonthlyCostUsd).toBeGreaterThan(
+      slow.body.estimate.estimatedMonthlyCostUsd,
+    );
+    expect(slow.body.estimate).toMatchObject({ estimatedWakes: 0, estimatedCommands: 0 });
+    expect((await t.call('GET', '/api/polling')).body.default.choice).toEqual({ profile: 'frugal' });
+  });
+});

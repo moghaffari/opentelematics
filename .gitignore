@@ -33,3 +33,6 @@ coverage/
 .idea/
 .vscode/
 *.log
+
+# Your own words the leak check should block, one per line (see CONTRIBUTING.md)
+.sensitive-terms

@@ -9,6 +9,8 @@
     "apps/*"
   ],
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks || exit 0",
+    "check:secrets": "node scripts/check-secrets.mjs --all",
     "build": "tsc -b",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",

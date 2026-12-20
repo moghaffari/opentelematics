@@ -42,6 +42,7 @@ export const POLLING_PRESETS: Record<Exclude<PollingProfileId, 'custom'>, Pollin
     drivingIntervalSec: 120,
     chargingIntervalSec: 300,
     parkedBackoffSec: [60, 120, 300, 600],
+    parkedCheckIntervalSec: 1200,
     asleepCheckIntervalSec: 60,
     minPositionIntervalSec: 15,
     minPositionDistanceM: 50,
@@ -51,6 +52,7 @@ export const POLLING_PRESETS: Record<Exclude<PollingProfileId, 'custom'>, Pollin
     drivingIntervalSec: 60,
     chargingIntervalSec: 120,
     parkedBackoffSec: [60, 120, 300, 600],
+    parkedCheckIntervalSec: 1200,
     asleepCheckIntervalSec: 60,
     minPositionIntervalSec: 15,
     minPositionDistanceM: 50,
@@ -60,6 +62,7 @@ export const POLLING_PRESETS: Record<Exclude<PollingProfileId, 'custom'>, Pollin
     drivingIntervalSec: 30,
     chargingIntervalSec: 60,
     parkedBackoffSec: [60, 120, 300, 600],
+    parkedCheckIntervalSec: 1200,
     asleepCheckIntervalSec: 60,
     minPositionIntervalSec: 10,
     minPositionDistanceM: 25,
@@ -73,11 +76,13 @@ export interface CostEstimateAssumptions {
   chargingHoursPerDay: number;
   /** Average parking transitions per day that trigger backoff polls (default 4). */
   parkedTransitionsPerDay: number;
+  /** Average hours per day parked but awake, e.g. Sentry Mode (default 2). */
+  parkedAwakeHoursPerDay: number;
   /** Days in a month (default 30). */
   daysPerMonth: number;
-  /** Average manual wakes per month (default 5). */
+  /** Average wakes per month (default 0: the app never wakes cars). */
   wakesPerMonth: number;
-  /** Average remote commands per month (default 20). */
+  /** Average remote commands per month (default 0: the app sends none). */
   commandsPerMonth: number;
 }
 
@@ -85,9 +90,10 @@ export const DEFAULT_COST_ASSUMPTIONS: CostEstimateAssumptions = {
   drivingHoursPerDay: 1.5,
   chargingHoursPerDay: 2.0,
   parkedTransitionsPerDay: 4,
+  parkedAwakeHoursPerDay: 2,
   daysPerMonth: 30,
-  wakesPerMonth: 5,
-  commandsPerMonth: 20,
+  wakesPerMonth: 0,
+  commandsPerMonth: 0,
 };
 
 export interface MonthlyCostEstimate {
@@ -297,7 +303,9 @@ export class CostGovernor {
     const drivingCallsPerDay = (a.drivingHoursPerDay * 3600) / Math.max(1, config.drivingIntervalSec);
     const chargingCallsPerDay =
       (a.chargingHoursPerDay * 3600) / Math.max(1, config.chargingIntervalSec);
-    const parkedCallsPerDay = a.parkedTransitionsPerDay * config.parkedBackoffSec.length;
+    const parkedCallsPerDay =
+      a.parkedTransitionsPerDay * config.parkedBackoffSec.length +
+      (a.parkedAwakeHoursPerDay * 3600) / Math.max(1, config.parkedCheckIntervalSec);
 
     const estimatedVehicleDataCalls = Math.round(
       (drivingCallsPerDay + chargingCallsPerDay + parkedCallsPerDay) * a.daysPerMonth,

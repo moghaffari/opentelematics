@@ -23,7 +23,9 @@ import type {
   MfaVerifyResponse,
   PersonalAccessTokenMeta,
   PollVehicleResult,
-  PollingProfileId,
+  PollingChoice,
+  PollingDetails,
+  PollingOverview,
   Position,
   PrivacyConfig,
   PruneResult,
@@ -276,15 +278,31 @@ export const api = {
     request<BudgetResponse>(`/api/budget?providerId=${encodeURIComponent(providerId)}`),
 
   updateBudget: (
-    patch: Partial<BudgetConfig> & {
-      vehicleId?: string;
-      pollingProfile?: PollingProfileId;
-      pollingEnabled?: boolean;
-    },
+    patch: Partial<BudgetConfig>,
   ) =>
     request<{ config: BudgetConfig; status: BudgetResponse['status'] }>('/api/budget', {
       method: 'PATCH',
       body: patch,
+    }),
+
+  // Polling intervals (default + per vehicle)
+  getPolling: () => request<PollingOverview>('/api/polling'),
+
+  estimatePolling: (choice: PollingChoice) =>
+    request<PollingDetails>('/api/polling/estimate', { method: 'POST', body: choice }),
+
+  setDefaultPolling: (choice: PollingChoice) =>
+    request<PollingOverview>('/api/polling/default', { method: 'PUT', body: choice }),
+
+  setVehiclePolling: (vehicleId: string, choice: PollingChoice) =>
+    request<PollingOverview>(`/api/polling/vehicles/${encodeURIComponent(vehicleId)}`, {
+      method: 'PUT',
+      body: choice,
+    }),
+
+  resetVehiclePolling: (vehicleId: string) =>
+    request<PollingOverview>(`/api/polling/vehicles/${encodeURIComponent(vehicleId)}`, {
+      method: 'DELETE',
     }),
 
   // Read-Only Tesla Onboarding

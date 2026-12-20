@@ -121,7 +121,7 @@ function resolveSecrets(env: CloudflareEnv): { encryptionKey: string; sessionSec
 }
 
 function getProviderLoadFlags(pathname: string): { loadTesla: boolean; loadVolvo: boolean } {
-  if (/^\/api\/vehicles\/[^/]+\/poll$/.test(pathname) || pathname === '/api/budget') {
+  if (/^\/api\/vehicles\/[^/]+\/poll$/.test(pathname) || pathname === '/api/budget' || pathname.startsWith('/api/polling')) {
     return { loadTesla: true, loadVolvo: true };
   }
   return {

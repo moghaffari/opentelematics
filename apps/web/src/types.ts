@@ -378,6 +378,32 @@ export interface MonthlyCostEstimate {
   remainingCreditUsd: number;
 }
 
+export interface PollingIntervals {
+  drivingIntervalSec: number;
+  chargingIntervalSec: number;
+  parkedCheckIntervalSec: number;
+}
+
+export type PollingChoice =
+  | { profile: Exclude<PollingProfileId, 'custom'> }
+  | ({ profile: 'custom' } & PollingIntervals);
+
+export interface PollingDetails {
+  choice: PollingChoice;
+  /** Effective intervals on this server. */
+  config: PollingIntervals;
+  estimate: MonthlyCostEstimate;
+}
+
+export interface PollingOverview {
+  limits: Record<keyof PollingIntervals, { min: number; max: number }>;
+  presets: PollingDetails[];
+  default: PollingDetails;
+  vehicles: Array<
+    PollingDetails & { vehicleId: string; displayName: string; usesDefault: boolean }
+  >;
+}
+
 export interface BudgetResponse {
   config: BudgetConfig;
   status: BudgetStatus;

@@ -4,47 +4,22 @@ import {
   AlertTriangle,
   Check,
   DollarSign,
-  Gauge,
   PauseCircle,
   ShieldCheck,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
-import type { BudgetResponse, BudgetStatusLevel, PollingProfileId, Vehicle } from '../types';
+import type { BudgetResponse, BudgetStatusLevel, Vehicle } from '../types';
 import { formatDateShort, formatNumber } from '../utils/format';
+import { PollingSettings } from './PollingSettings';
 
 interface BudgetViewProps {
   vehicle: Vehicle | null;
   onRefreshVehicles: () => Promise<void>;
 }
 
-const PROFILE_META: Record<
-  Exclude<PollingProfileId, 'custom'>,
-  { title: string; subtitle: string; driving: string; charging: string }
-> = {
-  frugal: {
-    title: 'Frugal',
-    subtitle: 'Stays well inside the $10/mo Fleet API credit',
-    driving: 'Every 2 min',
-    charging: 'Every 5 min',
-  },
-  balanced: {
-    title: 'Balanced',
-    subtitle: 'Good route resolution with moderate API spend',
-    driving: 'Every 60 sec',
-    charging: 'Every 2 min',
-  },
-  detailed: {
-    title: 'Detailed',
-    subtitle: 'High-resolution GPS polylines & live charging',
-    driving: 'Every 30 sec',
-    charging: 'Every 60 sec',
-  },
-};
-
 export function BudgetView({ vehicle, onRefreshVehicles }: BudgetViewProps) {
   const [data, setData] = useState<BudgetResponse | null>(null);
   const [hardCap, setHardCap] = useState<number>(10);
-  const [selectedProfile, setSelectedProfile] = useState<PollingProfileId>('frugal');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState(false);
@@ -74,25 +49,13 @@ export function BudgetView({ vehicle, onRefreshVehicles }: BudgetViewProps) {
     };
   }, []);
 
-  useEffect(() => {
-    if (vehicle) {
-      setSelectedProfile(vehicle.pollingProfile);
-    }
-  }, [vehicle?.id, vehicle?.pollingProfile]);
-
-  async function handleSave(nextProfile?: PollingProfileId) {
+  async function handleSave() {
     setSaving(true);
     setSavedMsg(false);
     setError(null);
-    const profileToSave = nextProfile ?? selectedProfile;
     try {
-      const res = await api.updateBudget({
-        monthlyHardCapUsd: hardCap,
-        ...(vehicle ? { vehicleId: vehicle.id, pollingProfile: profileToSave } : {}),
-      });
+      const res = await api.updateBudget({ monthlyHardCapUsd: hardCap });
       setData((prev) => (prev ? { ...prev, config: res.config, status: res.status } : prev));
-      setSelectedProfile(profileToSave);
-      await onRefreshVehicles();
       setSavedMsg(true);
       setTimeout(() => setSavedMsg(false), 2500);
     } catch (err) {
@@ -110,7 +73,7 @@ export function BudgetView({ vehicle, onRefreshVehicles }: BudgetViewProps) {
     );
   }
 
-  const { status, config, estimates } = data;
+  const { status, config } = data;
   const pct = Math.min(100, Math.max(0, status.capUtilizationPct));
 
   return (
@@ -201,64 +164,11 @@ export function BudgetView({ vehicle, onRefreshVehicles }: BudgetViewProps) {
         </div>
       </div>
 
-      {/* Polling Profile Picker */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-            <Gauge className="w-4 h-4 text-emerald-400" />
-            Polling Profile {vehicle ? `for ${vehicle.displayName}` : ''}
-          </h2>
-          {savedMsg && (
-            <span className="text-xs text-emerald-400 inline-flex items-center gap-1">
-              <Check className="w-3.5 h-3.5" />
-              Saved
-            </span>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          {(['frugal', 'balanced', 'detailed'] as const).map((profileId) => {
-            const meta = PROFILE_META[profileId];
-            const est = estimates[profileId];
-            const active = selectedProfile === profileId;
-            return (
-              <button
-                key={profileId}
-                type="button"
-                disabled={saving}
-                onClick={() => handleSave(profileId)}
-                className={`text-left p-4 rounded-2xl border transition cursor-pointer ${
-                  active
-                    ? 'bg-emerald-500/10 border-emerald-500/45'
-                    : 'bg-zinc-900/80 border-zinc-800 hover:border-zinc-700'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-sm text-zinc-100">{meta.title}</span>
-                  <span
-                    className={`text-xs font-mono font-semibold px-2 py-0.5 rounded-full ${
-                      est.withinCredit
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-amber-500/15 text-amber-300'
-                    }`}
-                  >
-                    ~${formatNumber(est.estimatedMonthlyCostUsd, 2)}/mo
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-400 mt-1.5">{meta.subtitle}</p>
-                <div className="mt-3 pt-3 border-t border-zinc-800/80 grid grid-cols-2 gap-2 text-[11px] text-zinc-400">
-                  <div>
-                    Driving: <strong className="text-zinc-200">{meta.driving}</strong>
-                  </div>
-                  <div>
-                    Charging: <strong className="text-zinc-200">{meta.charging}</strong>
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <PollingSettings
+        vehicle={vehicle}
+        monthlyHardCapUsd={config.monthlyHardCapUsd}
+        onSaved={onRefreshVehicles}
+      />
 
       {/* Monthly Hard Budget Cap Control */}
       <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 space-y-4">
@@ -294,7 +204,13 @@ export function BudgetView({ vehicle, onRefreshVehicles }: BudgetViewProps) {
           <span>$50</span>
         </div>
 
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-3">
+          {savedMsg && (
+            <span role="status" className="text-xs text-emerald-400 inline-flex items-center gap-1">
+              <Check className="w-3.5 h-3.5" />
+              Saved
+            </span>
+          )}
           <button
             type="button"
             disabled={saving}

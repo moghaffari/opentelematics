@@ -13,7 +13,7 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
 - **Multi-Brand Hexagonal Core (Tesla + Volvo EU Data Act):** Tesla Fleet API (`@opentelematics/provider-tesla`) and Volvo Cars Connected Vehicle & Energy API v2 (`@opentelematics/provider-volvo`) plug in through the same strictly read-only `VehicleProvider` contract. A Smartcar adapter (~40 brands) is included as a tested library, but is **not yet connected** to the app. Add more OEMs in a single package (see [docs/PROVIDER_GUIDE.md](./docs/PROVIDER_GUIDE.md)).
 - **Dual-Runtime ($0 Cloud or Self-Hosted Pi/VPS):** One TypeScript codebase runs on **Cloudflare Workers Free Tier** (D1 + Durable Object SQLite + KV + Cron) and **Node.js 24+ / Docker** (built-in `node:sqlite` WAL, zero native `node-gyp` compilation).
 - **Mandatory MFA + Pluggable SSO:** Default-deny `/api/*` authentication with mandatory **RFC 6238 TOTP MFA** (QR setup + hashed recovery codes), local owner login, and **Google / GitHub OAuth** behind a pluggable `IdentityProvider` (ready for OIDC & SAML 2.0).
-- **Vampire-Drain Safe & API-Cost Governed:** Sleep-aware state machine backs off and stops polling parked vehicles so they sleep normally. Built-in Cost Governor meters every API call, forecasts month-to-date spend against Tesla's monthly credit, and enforces hard budget caps (`Frugal`, `Balanced`, `Detailed`, `Custom`).
+- **Vampire-Drain Safe & API-Cost Governed:** Sleep-aware state machine backs off and stops polling parked vehicles so they sleep normally. Built-in Cost Governor meters every API call, forecasts month-to-date spend against Tesla's monthly credit, and enforces hard budget caps. Set how often cars are checked as a default for all cars or per car: pick a preset (`Frugal`, `Balanced`, `Detailed`) or custom intervals for driving, charging and parked (from 10 s on Node/Docker; from 1 min on Cloudflare, whose cron cannot run more often).
 - **Free OpenStreetMap Maps:** Live vehicle tracking and drive route maps powered by Leaflet + OpenStreetMap tiles (zero map API keys, zero external analytics).
 - **Charging Receipts & Business Trip Tax Cost Matching:** Log charging tariffs, manual cost overrides, invoice numbers, and receipt attachments (images/PDF). Tag drives and charges as `business` / `private` and generate weighted €/kWh tax cost reports (`JSON` & `CSV`).
 - **Battery Health, Geofences/Tariffs, Alerts, Live SSE, Charts, PATs & Privacy (v1):**
@@ -21,7 +21,7 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
   - Interactive SVG **Drive Telemetry Charts** (Speed, Elevation, SoC) and **DC/AC Charge Curve Charts** (kW vs. SoC), plus **Battery Health & Vampire Drain** analytics (`HealthView`).
   - **OpenStreetMap Geofence Circles** with automatic electricity tariff pricing (`PlacesView`). *(Address lookup via Nominatim is planned; the library code is not yet connected.)*
   - Rule-based **Alerts** with Webhook & `ntfy` notifications (`AlertsView`).
-  - **Personal Access Tokens (`ot_pat_*`)** for read-only REST integrations + machine-readable **OpenAPI 3.1 (`/api/openapi.json`, 43 paths)**.
+  - **Personal Access Tokens (`ot_pat_*`)** for read-only REST integrations + machine-readable **OpenAPI 3.1 (`/api/openapi.json`, 47 paths)**.
   - **Location Privacy & Retention** (pause GPS logging, prune old raw coordinates), **GPX 1.1** drive exports, full **JSON backups**, **CSV importer**, and persistent **Security Audit Log** (`SettingsView`).
 - **v2 Features (Tax Automation, Analytics, TCO, Privacy Share Links & Digests):**
   - **Vehicle Customization & Accurate Silhouettes:** Custom vehicle names, paint color picker, and 7 pixel-accurate paintable Tesla model silhouettes (`VehicleIcon`).
@@ -153,7 +153,7 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │       ├── src/
 │       │   ├── app.ts                     # Default-deny auth/MFA/PAT/RBAC middleware & all /api/* routes
 │       │   ├── events.ts                  # Live SSE event bus (/api/events/stream)
-│       │   ├── openapi.ts                 # Machine-readable OpenAPI 3.1 spec (/api/openapi.json, 43 paths)
+│       │   ├── openapi.ts                 # Machine-readable OpenAPI 3.1 spec (/api/openapi.json, 47 paths)
 │       │   ├── poller.ts                  # Sleep-aware polling orchestrator & Cost Governor enforcement
 │       │   ├── tax-report.ts              # Business trip energy cost matching engine
 │       │   ├── csv.ts                     # Drives, charges & tax report CSV exporters

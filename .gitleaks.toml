@@ -1,0 +1,14 @@
+# Used by CI and by anyone running `gitleaks git` locally.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up values in unit tests"
+condition = "AND"
+paths = ['''(^|/)tests/.*\.test\.ts$''']
+regexTarget = "match"
+regexes = [
+  '''GEZDGNBVGY3TQOJQ''',   # public RFC 6238 test seed
+  '''ot_pat_12345678''',
+  '''partner-tok-123''',
+]

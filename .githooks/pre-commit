@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks commits that contain secrets or personal data.
+exec node "$(git rev-parse --show-toplevel)/scripts/check-secrets.mjs" --staged

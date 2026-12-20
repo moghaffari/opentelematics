@@ -3,7 +3,6 @@ import {
   DEFAULT_ALERT_CONFIG,
   DEFAULT_BUDGET_CONFIG,
   DEFAULT_TESLA_PRICING,
-  POLLING_PRESETS,
   VehicleStateMachine,
   calculateChargeCost,
   evaluateAutoTagRules,
@@ -16,7 +15,6 @@ import {
   type BudgetConfig,
   type BudgetStatus,
   type CanonicalSnapshot,
-  type PollingConfig,
   type PrivacyConfig,
   type StateTransitionResult,
   type Vehicle,
@@ -24,12 +22,12 @@ import {
 } from '@opentelematics/core';
 import { deliverNotification, notifyVehicleAlerts } from './notifications.js';
 import {
-  DUE_TOLERANCE_MS,
   ERROR_RETRY_MS,
-  PARKED_QUIET_WINDOW_MS,
   loadPollSchedule,
   savePollSchedule,
+  withTickTolerance,
 } from './poll-schedule.js';
+import { resolvePollingConfig } from './polling-config.js';
 import type { ServerDeps } from './types.js';
 
 export const BUDGET_CONFIG_SETTING_KEY = 'cost_governor.budget_config';
@@ -88,15 +86,6 @@ export async function loadBudgetConfig(deps: Pick<ServerDeps, 'storage'>): Promi
   } catch {
     return { ...DEFAULT_BUDGET_CONFIG };
   }
-}
-
-export function getPollingConfigForVehicle(vehicle: Vehicle): PollingConfig {
-  const profile = vehicle.pollingProfile === 'custom' ? 'frugal' : vehicle.pollingProfile;
-  const preset = POLLING_PRESETS[profile] ?? POLLING_PRESETS.frugal;
-  return {
-    ...preset,
-    parkedBackoffSec: [...preset.parkedBackoffSec],
-  };
 }
 
 export async function getOrCreateStateMachine(
@@ -172,7 +161,7 @@ export async function pollVehicleOnce(
   const now = deps.now ? deps.now() : Date.now();
   const { machine, result } = await executePoll(deps, vehicle, now, options);
 
-  const config = getPollingConfigForVehicle(result.vehicle);
+  const config = await resolvePollingConfig(deps, result.vehicle);
   const previous = await loadPollSchedule(deps, vehicle.id);
   const parkedPollAttempt = machine?.getState().parkedPollAttempt ?? previous?.parkedPollAttempt ?? 0;
 
@@ -184,7 +173,7 @@ export async function pollVehicleOnce(
       result.transition?.nextState === 'parked' &&
       parkedPollAttempt >= config.parkedBackoffSec.length
     ) {
-      quietUntil = now + PARKED_QUIET_WINDOW_MS;
+      quietUntil = now + withTickTolerance(config.parkedCheckIntervalSec * 1000);
     }
   }
 
@@ -192,7 +181,8 @@ export async function pollVehicleOnce(
     deps,
     vehicle.id,
     {
-      nextCheckAt: now + (result.nextPollDelaySec ?? config.asleepCheckIntervalSec) * 1000,
+      nextCheckAt:
+        now + withTickTolerance((result.nextPollDelaySec ?? config.asleepCheckIntervalSec) * 1000),
       quietUntil,
       parkedPollAttempt,
     },
@@ -211,9 +201,9 @@ export async function pollVehicleIfDue(
 ): Promise<PollVehicleResult | null> {
   const now = deps.now ? deps.now() : Date.now();
   const schedule = await loadPollSchedule(deps, vehicle.id);
-  if (schedule && now + DUE_TOLERANCE_MS < schedule.nextCheckAt) return null;
+  if (schedule && now < schedule.nextCheckAt) return null;
 
-  const statusOnly = schedule?.quietUntil != null && now + DUE_TOLERANCE_MS < schedule.quietUntil;
+  const statusOnly = schedule?.quietUntil != null && now < schedule.quietUntil;
   try {
     return await pollVehicleOnce(deps, vehicle, { source: 'poll', statusOnly });
   } catch (err) {
@@ -223,7 +213,7 @@ export async function pollVehicleIfDue(
       {
         quietUntil: schedule?.quietUntil ?? null,
         parkedPollAttempt: schedule?.parkedPollAttempt ?? 0,
-        nextCheckAt: now + ERROR_RETRY_MS,
+        nextCheckAt: now + withTickTolerance(ERROR_RETRY_MS),
       },
       now,
     );
@@ -266,7 +256,7 @@ async function executePoll(
     nowMs: now,
   });
 
-  const pollingConfig = getPollingConfigForVehicle(vehicle);
+  const pollingConfig = await resolvePollingConfig(deps, vehicle);
   const machine = await getOrCreateStateMachine(deps, vehicle);
 
   // Step 1: Non-waking online state check

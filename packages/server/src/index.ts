@@ -7,7 +7,6 @@ export {
   DEFAULT_PRIVACY_CONFIG,
   PRIVACY_CONFIG_SETTING_KEY,
   getOrCreateStateMachine,
-  getPollingConfigForVehicle,
   loadAlertConfig,
   loadBudgetConfig,
   loadPrivacyConfig,
