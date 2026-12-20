@@ -431,6 +431,18 @@ export default {
     try {
       const url = new URL(request.url);
 
+      // Workers cancels an idle event stream within a second. Refuse it before touching the
+      // database: a dashboard from before the WebSocket retries forever, and each try cost 4 writes.
+      if (url.pathname === '/api/events/stream') {
+        return Response.json(
+          {
+            error: 'SSE_UNAVAILABLE',
+            message: `Event streams do not work on Cloudflare. Connect a WebSocket to ${EVENTS_WS_PATH} instead, or reload the page.`,
+          },
+          { status: 410 },
+        );
+      }
+
       // WebSocket upgrade route — strictly gated by Auth + MFA / PAT & vehicle existence before DO
       const wsMatch = url.pathname.match(/^\/api\/vehicles\/([^/]+)\/ws$/);
       if (wsMatch || url.pathname === EVENTS_WS_PATH) {
