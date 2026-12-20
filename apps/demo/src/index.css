@@ -1,0 +1,4 @@
+@import "../../web/src/index.css";
+
+/* Tailwind only looks inside this app by default, and the screens live in apps/web */
+@source "../../web/src";

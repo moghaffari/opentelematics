@@ -16,6 +16,7 @@ import {
 import { api, ApiError } from '../api/client';
 import type { ShareLinkMeta, Vehicle, YearInReviewReport } from '../types';
 import { formatDateShort, formatDateTime, formatNumber } from '../utils/format';
+import { IS_STATIC_DEMO, appBaseUrl } from '../utils/env';
 import { LeafletMap } from './LeafletMap';
 
 interface YearReviewViewProps {
@@ -91,7 +92,7 @@ export function YearReviewView({ vehicle }: YearReviewViewProps) {
         fuzzHomeRadiusM: fuzzRadius,
       });
       setLinks((prev) => [res.link, ...prev]);
-      setCreatedUrl(`${window.location.origin}/#share/${res.rawToken}`);
+      setCreatedUrl(`${appBaseUrl()}#share/${res.rawToken}`);
       setShareLabel('');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to create share link');
@@ -262,6 +263,12 @@ export function YearReviewView({ vehicle }: YearReviewViewProps) {
             <code className="block text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-emerald-200 break-all select-all">
               {createdUrl}
             </code>
+            {IS_STATIC_DEMO && (
+              <p className="text-xs text-zinc-400">
+                In this demo the link only opens in the same tab, because there is no server behind
+                it.
+              </p>
+            )}
           </div>
         )}
 

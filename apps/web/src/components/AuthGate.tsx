@@ -12,6 +12,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api, ApiError, setStoredToken } from '../api/client';
+import { IS_STATIC_DEMO } from '../utils/env';
 import type { AuthProvidersResponse, AuthUserView, MfaEnrollResponse } from '../types';
 
 interface AuthGateProps {
@@ -326,8 +327,8 @@ export function AuthGate({
               </div>
             )}
 
-            {/* Owner Setup or Standard Login */}
-            <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-6 space-y-5 shadow-2xl">
+            {/* Owner Setup or Standard Login (the browser demo has no accounts) */}
+            {!IS_STATIC_DEMO && <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-6 space-y-5 shadow-2xl">
               <div>
                 <h2 className="text-lg font-semibold flex items-center gap-2">
                   <Lock className="w-4 h-4 text-emerald-400" />
@@ -479,7 +480,12 @@ export function AuthGate({
                   </p>
                 )}
               </div>
-            </div>
+            </div>}
+            {IS_STATIC_DEMO && error && (
+              <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+                {error}
+              </div>
+            )}
           </div>
         )}
       </div>
