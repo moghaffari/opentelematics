@@ -68,6 +68,9 @@ export function resolveVehiclePaint(color?: string | null): {
   if (normalized.includes('blue')) {
     return { fill: '#1d4ed8', stroke: '#3b82f6', isDark: false };
   }
+  if (normalized.includes('green') || normalized.includes('sage')) {
+    return { fill: '#5f7a61', stroke: '#7f9a80', isDark: false };
+  }
   if (normalized.includes('red') || normalized.includes('cherry') || normalized.includes('crimson')) {
     return { fill: '#dc2626', stroke: '#ef4444', isDark: false };
   }
@@ -176,7 +179,7 @@ export function VehicleIcon({
     );
   }
 
-  // Generic modern EV silhouette for non-Tesla brands (e.g. Hyundai Ioniq 5)
+  // Generic modern EV silhouette for non-Tesla brands (e.g. Volvo EX40)
   return (
     <svg
       viewBox="0 0 120 52"

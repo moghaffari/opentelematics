@@ -32,7 +32,7 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
   - **Maintenance Tracker, TCO & Printable PDF Tax Report:** Odometer & calendar service reminders, maintenance log, EV-vs-ICE gas savings / cost-per-km TCO (`MaintenanceView`), and one-click print/PDF tax export (`TaxReportView`).
   - **Expiring "On My Way" Share Links & Year in Review:** Expiring live links that hide the position near your saved places (add your home under Places first; otherwise it is not hidden) (`PublicShareView`), plus annual driving stats & Leaflet canvas heatmap (`YearReviewView`).
   - **Weekly/Monthly Digests & Solar Charging Correlation:** Scheduled/on-demand telemetry digests via Webhook/`ntfy` (`AlertsView`) and per-session `Solar Share %` tracking (`ChargesView`).
-- **Built-In Simulator Demo (`DEMO_MODE=true`):** Try the full multi-brand UI (Tesla Model Y + Hyundai Ioniq 5) with deterministic drives, charges, and tax reports—no car or API key needed.
+- **Built-In Simulator Demo (`DEMO_MODE=true`):** Try the full multi-brand UI (Tesla Model Y + Volvo EX40) with deterministic drives, charges, and tax reports—no car or API key needed.
 
 ---
 
@@ -144,7 +144,7 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │   │
 │   ├── provider-simulator/                # @opentelematics/provider-simulator (Deterministic Multi-Brand Sim)
 │   │   ├── src/
-│   │   │   ├── simulator-provider.ts      # Simulates Model Y + Ioniq 5 (drive, AC/DC charge, park, sleep)
+│   │   │   ├── simulator-provider.ts      # Simulates Model Y + EX40 (drive, AC/DC charge, park, sleep)
 │   │   │   └── route.ts                   # Deterministic GPS route waypoints
 │   │   └── tests/                         # Unit + conformance tests
 │   │
@@ -232,9 +232,9 @@ DEMO_MODE=true npm start -w @opentelematics/node
 ```
 
 Open **http://localhost:3000** and click **Launch Simulator Demo** to explore:
-- Pre-seeded **Tesla Model Y** and **Hyundai Ioniq 5** vehicles
+- Pre-seeded **Tesla Model Y** and **Volvo EX40** vehicles (the EX40 shows only what the Volvo API reports today: battery, charging, doors and tyres, with no GPS)
 - Interactive **Drive / AC Charge / DC Charge / Park / Sleep** simulator controls
-- **OpenStreetMap** live position & drive route maps
+- **OpenStreetMap** live position & drive route maps (Model Y)
 - **Charging Receipts** & **Business Trip Tax Cost Matching** CSV exports
 
 *(The public demo is `apps/demo`, which needs no server: after `npm run build`, start it with `npm run dev -w @opentelematics/demo`. Pushing to `main` publishes it through `.github/workflows/demo.yml`. In a fork, first choose **GitHub Actions** under **Settings → Pages**.)*

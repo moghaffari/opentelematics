@@ -34,58 +34,15 @@ export async function seedDemoData(
 ): Promise<void> {
   const existingFlag = await storage.getSetting(DEMO_SEEDED_KEY);
   const existingVehicles = await storage.listVehicles();
+  const infos = await simulator.listVehicles();
   if (existingFlag && existingVehicles.length > 0) {
+    await reconcileDemoVehicles(storage, simulator, infos, existingVehicles, nowMs);
     return;
   }
 
-  const infos = await simulator.listVehicles();
   const vehicles: Vehicle[] = [];
-
   for (const info of infos) {
-    const vehicleId = `veh-${info.externalId}`;
-    const caps = simulator.capabilities({
-      id: vehicleId,
-      providerId: simulator.id,
-      externalId: info.externalId,
-      vin: info.vin ?? null,
-    });
-
-    const batteryCapacity =
-      typeof info.extensions?.batteryCapacityKwh === 'number'
-        ? info.extensions.batteryCapacityKwh
-        : 75;
-
-    const vehicle: Vehicle = {
-      id: vehicleId,
-      providerId: simulator.id,
-      externalId: info.externalId,
-      vin: info.vin ?? null,
-      displayName: info.displayName,
-      make: info.make,
-      model: info.model ?? null,
-      year: info.year ?? null,
-      trim: info.trim ?? null,
-      color: info.color ?? null,
-      capabilities: caps,
-      onlineState: info.onlineState,
-      state: info.onlineState === 'asleep' ? 'asleep' : 'parked',
-      odometerKm: null,
-      nominalBatteryCapacityKwh: batteryCapacity,
-      lastSeenAt: nowMs,
-      pollingProfile: 'frugal',
-      pollingEnabled: true,
-      createdAt: nowMs - 7 * 86_400_000,
-      updatedAt: nowMs,
-    };
-
-    const snapshot = await simulator.getSnapshot(vehicle);
-    snapshot.id = `snap-init-${vehicleId}`;
-    vehicle.odometerKm = snapshot.drive?.odometerKm ?? null;
-    vehicle.lastSeenAt = snapshot.timestamp;
-
-    await storage.upsertVehicle(vehicle);
-    await storage.saveSnapshot(snapshot);
-    vehicles.push(vehicle);
+    vehicles.push(await saveDemoVehicle(storage, simulator, info, nowMs));
   }
 
   const primary = vehicles[0];
@@ -617,4 +574,92 @@ export async function seedDemoData(
   }
 
   await storage.setSetting(DEMO_SEEDED_KEY, JSON.stringify({ seededAt: nowMs }), nowMs);
+}
+
+type SimulatorVehicleInfo = Awaited<ReturnType<SimulatorProvider['listVehicles']>>[number];
+
+/**
+ * Saves one simulated vehicle and its first snapshot.
+ */
+async function saveDemoVehicle(
+  storage: StorageAdapter,
+  simulator: SimulatorProvider,
+  info: SimulatorVehicleInfo,
+  nowMs: number,
+): Promise<Vehicle> {
+  const vehicleId = `veh-${info.externalId}`;
+  const caps = simulator.capabilities({
+    id: vehicleId,
+    providerId: simulator.id,
+    externalId: info.externalId,
+    vin: info.vin ?? null,
+  });
+
+  const batteryCapacity =
+    typeof info.extensions?.batteryCapacityKwh === 'number'
+      ? info.extensions.batteryCapacityKwh
+      : 75;
+
+  const vehicle: Vehicle = {
+    id: vehicleId,
+    providerId: simulator.id,
+    externalId: info.externalId,
+    vin: info.vin ?? null,
+    displayName: info.displayName,
+    make: info.make,
+    model: info.model ?? null,
+    year: info.year ?? null,
+    trim: info.trim ?? null,
+    color: info.color ?? null,
+    capabilities: caps,
+    onlineState: info.onlineState,
+    state: info.onlineState === 'asleep' ? 'asleep' : 'parked',
+    odometerKm: null,
+    nominalBatteryCapacityKwh: batteryCapacity,
+    lastSeenAt: nowMs,
+    pollingProfile: 'frugal',
+    pollingEnabled: true,
+    createdAt: nowMs - 7 * 86_400_000,
+    updatedAt: nowMs,
+  };
+
+  const snapshot = await simulator.getSnapshot(vehicle);
+  snapshot.id = `snap-init-${vehicleId}`;
+  vehicle.odometerKm = snapshot.drive?.odometerKm ?? null;
+  vehicle.lastSeenAt = snapshot.timestamp;
+
+  await storage.upsertVehicle(vehicle);
+  await storage.saveSnapshot(snapshot);
+  return vehicle;
+}
+
+/**
+ * Brings an already-seeded demo database in line with the simulator's current
+ * line-up: removes simulated cars the simulator no longer has (their history is
+ * deleted with them) and adds new ones without history. Without this, a demo
+ * database from an older version keeps a car the simulator cannot drive.
+ */
+async function reconcileDemoVehicles(
+  storage: StorageAdapter,
+  simulator: SimulatorProvider,
+  infos: readonly SimulatorVehicleInfo[],
+  existingVehicles: readonly Vehicle[],
+  nowMs: number,
+): Promise<void> {
+  const known = new Set(infos.map((info) => info.externalId));
+  for (const vehicle of existingVehicles) {
+    if (vehicle.providerId === simulator.id && !known.has(vehicle.externalId)) {
+      await storage.deleteVehicle(vehicle.id);
+    }
+  }
+  const stored = new Set(
+    existingVehicles
+      .filter((vehicle) => vehicle.providerId === simulator.id)
+      .map((vehicle) => vehicle.externalId),
+  );
+  for (const info of infos) {
+    if (!stored.has(info.externalId)) {
+      await saveDemoVehicle(storage, simulator, info, nowMs);
+    }
+  }
 }

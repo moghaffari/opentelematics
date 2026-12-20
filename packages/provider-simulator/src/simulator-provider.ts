@@ -31,6 +31,8 @@ export interface SimulatedVehicleSeed {
   initialRouteKm?: number;
   softwareVersion?: string;
   initialMode?: SimulatedMode;
+  /** Peak DC fast-charge power in kW; the shared taper curve is capped at this. Default 250. */
+  maxDcKw?: number;
 }
 
 interface SimulatedVehicleState {
@@ -115,22 +117,24 @@ export const DEFAULT_SIMULATOR_VEHICLES: readonly SimulatedVehicleSeed[] = [
     initialMode: 'parked',
   },
   {
-    externalId: 'sim-ioniq-5',
-    vin: 'KM8KRDAF0RU000002',
-    displayName: 'Ioniq 5 AWD',
-    make: 'Hyundai',
-    model: 'Ioniq 5',
+    externalId: 'sim-ex40',
+    vin: 'YV1XZEFV0R2000002',
+    displayName: 'EX40 Twin Motor',
+    make: 'Volvo',
+    model: 'EX40',
     year: 2024,
-    trim: 'Limited AWD',
-    color: 'Cyber Gray',
-    // Intentionally omits 'tires' & 'software' to showcase capability-driven multi-brand UI
-    capabilities: ['location', 'battery', 'charging', 'climate', 'closures'],
-    batteryCapacityKwh: 77.4,
-    ratedRangeKm: 488,
+    trim: 'Twin Motor Performance',
+    color: 'Sage Green',
+    // Mirrors what the real Volvo provider reports today (EU Data Act scopes):
+    // battery, charging, closures and tyres, but no location, climate or software.
+    capabilities: ['battery', 'charging', 'closures', 'tires'],
+    batteryCapacityKwh: 79,
+    ratedRangeKm: 500,
     initialSoc: 62,
     initialOdometerKm: 11250.0,
     initialRouteKm: 6.5,
     initialMode: 'parked',
+    maxDcKw: 200,
   },
 ];
 
@@ -513,7 +517,7 @@ export class SimulatorProvider implements VehicleProvider {
     }
 
     if (s.isDcFastCharge) {
-      const powerKw = computeDcChargePowerKw(s.soc);
+      const powerKw = Math.min(computeDcChargePowerKw(s.soc), s.seed.maxDcKw ?? 250);
       s.chargerPowerKw = powerKw;
       s.chargerVoltage = 400;
       s.chargerCurrentA = Math.round((powerKw * 1000) / s.chargerVoltage);

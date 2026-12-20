@@ -9,9 +9,9 @@ describe('SimulatorProvider multi-brand demo & physics', () => {
     expect(vehicles).toHaveLength(2);
 
     const modelY = vehicles.find((v) => v.externalId === 'sim-model-y')!;
-    const ioniq5 = vehicles.find((v) => v.externalId === 'sim-ioniq-5')!;
+    const ex40 = vehicles.find((v) => v.externalId === 'sim-ex40')!;
     expect(modelY.make).toBe('Tesla');
-    expect(ioniq5.make).toBe('Hyundai');
+    expect(ex40.make).toBe('Volvo');
 
     const yCaps = sim.capabilities({
       id: 'v-y',
@@ -21,12 +21,14 @@ describe('SimulatorProvider multi-brand demo & physics', () => {
     const iCaps = sim.capabilities({
       id: 'v-i',
       providerId: sim.id,
-      externalId: ioniq5.externalId,
+      externalId: ex40.externalId,
     });
 
     expect(yCaps).toContain('tires');
     expect(yCaps).toContain('software');
-    expect(iCaps).not.toContain('tires');
+    expect(yCaps).toContain('location');
+    expect(iCaps).toContain('tires');
+    expect(iCaps).not.toContain('location');
     expect(iCaps).not.toContain('software');
   });
 
@@ -48,31 +50,46 @@ describe('SimulatorProvider multi-brand demo & physics', () => {
 
   it('simulates AC 11kW charging and DC fast-charge taper curve above 80% SoC', async () => {
     const sim = new SimulatorProvider({ initialNowMs: 1_735_000_000_000 });
-    const ref = { id: 'v-i', providerId: sim.id, externalId: 'sim-ioniq-5' };
+    const ref = { id: 'v-i', providerId: sim.id, externalId: 'sim-ex40' };
 
     // AC 11kW charging
-    sim.triggerCharge('sim-ioniq-5', false, 85);
+    sim.triggerCharge('sim-ex40', false, 85);
     const acStart = await sim.getSnapshot(ref);
     expect(acStart.charging?.state).toBe('charging');
     expect(acStart.charging?.powerKw).toBe(11);
 
-    sim.tick('sim-ioniq-5', 1800); // 30 mins AC
+    sim.tick('sim-ex40', 1800); // 30 mins AC
     const acMid = await sim.getSnapshot(ref);
     expect(acMid.battery!.soc).toBeGreaterThan(acStart.battery!.soc);
     expect(acMid.charging!.energyAddedKwh).toBeGreaterThan(0);
 
     // DC fast charge & verify taper above 80% SoC
-    sim.triggerCharge('sim-ioniq-5', true, 95);
+    sim.triggerCharge('sim-ex40', true, 95);
     const dcLow = await sim.getSnapshot(ref);
     const powerBefore80 = dcLow.charging!.powerKw!;
 
     // Charge until past 82% SoC
     for (let i = 0; i < 20; i += 1) {
-      sim.tick('sim-ioniq-5', 120);
+      sim.tick('sim-ex40', 120);
     }
     const dcHigh = await sim.getSnapshot(ref);
     expect(dcHigh.battery!.soc).toBeGreaterThan(80);
     expect(dcHigh.charging!.powerKw!).toBeLessThan(powerBefore80);
+  });
+
+  it('gives the EX40 only what the real Volvo provider reports, and caps its DC power', async () => {
+    const sim = new SimulatorProvider({ initialNowMs: 1_735_000_000_000 });
+    const ref = { id: 'v-v', providerId: sim.id, externalId: 'sim-ex40' };
+    const snap = await sim.getSnapshot(ref);
+    expect(snap.battery).toBeDefined();
+    expect(snap.location).toBeUndefined();
+    expect(snap.climate).toBeUndefined();
+    expect(snap.software).toBeUndefined();
+
+    sim.triggerCharge('sim-ex40', true, 95);
+    sim.tick('sim-ex40', 1);
+    const dc = await sim.getSnapshot(ref);
+    expect(dc.charging?.powerKw).toBeLessThanOrEqual(200);
   });
 
   it('supports sleep state without waking on getOnlineState', async () => {

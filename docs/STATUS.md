@@ -54,7 +54,7 @@
 5. **Tax & Receipts:** Charging sessions support manual cost overrides, tax tagging (`business`/`private`/`untagged`), invoice numbers, notes, and receipt attachments (image/PDF). Business-tagged drives match `energyUsedKwh` against actual logged charging costs (`GET /api/vehicles/:id/tax-report` JSON & CSV).
 6. **Frontend Stack:** React + Vite + Tailwind CSS SPA served as static assets from Cloudflare Workers and Node.js.
 7. **Storage (v1):** SQLite / Cloudflare D1 / Durable Objects SQLite (Node 24 built-in `node:sqlite` locally, zero native `node-gyp`). Postgres deferred to v2+.
-8. **Demo Mode:** Public Simulator Demo (`DEMO_MODE=true`) uses `POST /api/auth/demo-login` to issue a real signed session token and pre-seeds 2 multi-brand vehicles (Model Y + Ioniq 5), business/private drives, and priced charging sessions with receipts.
+8. **Demo Mode:** Public Simulator Demo (`DEMO_MODE=true`) uses `POST /api/auth/demo-login` to issue a real signed session token and pre-seeds 2 multi-brand vehicles (Model Y + Volvo EX40), business/private drives, and priced charging sessions with receipts.
 
 ---
 
