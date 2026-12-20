@@ -1,5 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import {
+  errorForLog,
   CostGovernor,
   DEFAULT_ALERT_CONFIG,
   DEFAULT_TESLA_PRICING,
@@ -460,6 +462,13 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
     fetchImpl,
     now: nowFn,
   };
+
+  // The framework's own handler would log provider errors with the VIN in them
+  app.onError((err, c) => {
+    if (err instanceof HTTPException) return err.getResponse();
+    console.error('[opentelematics] Request failed:', errorForLog(err));
+    return c.json({ error: 'INTERNAL_ERROR', message: 'Internal server error' }, 500);
+  });
 
   // Security headers on all responses ([MED-01])
   app.use('*', async (c, next) => {
