@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest an improvement or a new vehicle brand
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        OpenTelematics is strictly read-only: features that send commands to a car or wake it up are not accepted.
+        The [PRD](https://github.com/moghaffari/opentelematics/blob/main/docs/PRD.md#implementation-status) lists what is already planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see?
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Alternatives you tried, or links to a manufacturer's API documentation. Leave out VINs and locations.
