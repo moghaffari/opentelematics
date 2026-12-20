@@ -6,6 +6,16 @@ export interface EventStream {
   close(): void;
 }
 
+const RECONNECT_MIN_MS = 3_000;
+const RECONNECT_MAX_MS = 5 * 60_000;
+/** A connection that lasted this long counts as working again. */
+export const STABLE_CONNECTION_MS = 60_000;
+
+/** 3 s, 6 s, 12 s, … up to 5 min. Every attempt costs the server database writes. */
+export function reconnectDelayMs(failures: number): number {
+  return Math.min(RECONNECT_MAX_MS, RECONNECT_MIN_MS * 2 ** Math.max(0, failures - 1));
+}
+
 const PING_INTERVAL_MS = 30_000;
 
 /** Server events over a WebSocket, behaving like an `EventSource` that does not reconnect itself. */

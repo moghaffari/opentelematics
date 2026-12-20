@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, getStoredToken, setStoredToken } from './api/client';
-import { getTransport, type EventStream } from './api/transport';
+import {
+  STABLE_CONNECTION_MS,
+  getTransport,
+  reconnectDelayMs,
+  type EventStream,
+} from './api/transport';
 import { AlertsView } from './components/AlertsView';
 import { AuthGate } from './components/AuthGate';
 import { BudgetView } from './components/BudgetView';
@@ -186,14 +191,30 @@ export function App() {
     let activeEs: EventStream | null = null;
     let reconnectTimer: number | null = null;
     let wasConnected = false;
+    let failures = 0;
+    let connectedAt: number | null = null;
 
     const scheduleReconnect = () => {
       if (cancelled || reconnectTimer !== null) return;
+      // Opening is not enough to start over: some connections open and drop right away
+      if (connectedAt !== null && Date.now() - connectedAt >= STABLE_CONNECTION_MS) failures = 0;
+      connectedAt = null;
+      failures += 1;
       reconnectTimer = window.setTimeout(() => {
         reconnectTimer = null;
         void connect();
-      }, 3000);
+      }, reconnectDelayMs(failures));
     };
+
+    // Do not make someone who returns to the tab, or gets back online, sit out a long wait
+    const retryNow = () => {
+      if (reconnectTimer === null || document.visibilityState !== 'visible') return;
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      void connect();
+    };
+    document.addEventListener('visibilitychange', retryNow);
+    window.addEventListener('online', retryNow);
 
     const connect = async () => {
       if (cancelled) return;
@@ -209,6 +230,7 @@ export function App() {
 
         es.onopen = () => {
           if (cancelled) return;
+          connectedAt = Date.now();
           setSseConnected(true);
           if (wasConnected) {
             // Catch up on whatever happened while the connection was down
@@ -255,6 +277,8 @@ export function App() {
 
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', retryNow);
+      window.removeEventListener('online', retryNow);
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);
         reconnectTimer = null;

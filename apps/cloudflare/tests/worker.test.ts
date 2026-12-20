@@ -284,6 +284,21 @@ describe('@opentelematics/cloudflare Worker', () => {
     close();
   });
 
+  it('refuses the event stream without using up a ticket or touching the database', async () => {
+    const db = {
+      prepare: () => {
+        throw new Error('database used');
+      },
+    } as unknown as D1Database;
+    const res = await worker.fetch(
+      new Request('https://ot.example/api/events/stream?ticket=x'),
+      { DB: db, ENCRYPTION_KEY: TEST_ENC_KEY, SESSION_SECRET: TEST_SESS_SECRET },
+      dummyCtx,
+    );
+    expect(res.status).toBe(410);
+    expect(((await res.json()) as { message: string }).message).toContain('/api/events/ws');
+  });
+
   it('routes /api/health, /.well-known public key, and falls back to env.ASSETS for SPA routes', async () => {
     const { db, close } = createMockD1();
     let assetRequestedPath: string | null = null;
