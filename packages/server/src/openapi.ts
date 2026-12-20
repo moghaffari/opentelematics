@@ -107,7 +107,7 @@ export const OPENAPI_SPEC = {
     },
     '/api/events/stream': {
       get: {
-        summary: 'Real-time Server-Sent Events (SSE) stream for live snapshots and alerts',
+        summary: 'Real-time Server-Sent Events (SSE) stream for live snapshots, sleep state changes and alerts. On Cloudflare, scheduled updates arrive on the WebSocket /api/events/ws instead.',
         responses: { '200': { description: 'text/event-stream' } },
       },
     },

@@ -226,6 +226,64 @@ describe('@opentelematics/cloudflare Worker', () => {
     close();
   });
 
+  it('relays scheduled updates to the live feed that dashboards connect to', async () => {
+    const { db, close } = createMockD1();
+    const calls: Array<{ name: string; path: string; body: string; exp: string | null }> = [];
+    const pending: Promise<unknown>[] = [];
+    const ctx = {
+      waitUntil: (p: Promise<unknown>) => pending.push(p),
+    } as unknown as ExecutionContext;
+    const env: CloudflareEnv = {
+      DB: db,
+      VEHICLE_DO: {
+        idFromName: (name: string) => name as unknown as DurableObjectId,
+        get: (name: unknown) => ({
+          async fetch(input: RequestInfo, init?: RequestInit) {
+            const req = new Request(input as string, init as never);
+            calls.push({
+              name: String(name),
+              path: new URL(req.url).pathname,
+              body: await req.text(),
+              exp: req.headers.get('X-OT-Auth-Exp'),
+            });
+            return new Response('ok');
+          },
+        }),
+      } as unknown as DurableObjectNamespace,
+      DEMO_MODE: 'true',
+      ENCRYPTION_KEY: TEST_ENC_KEY,
+      SESSION_SECRET: TEST_SESS_SECRET,
+    };
+
+    await worker.scheduled({} as ScheduledController, env, ctx);
+    await Promise.all(pending);
+    const relayed = calls.filter((c) => c.name === ':live-feed' && c.path === '/relay');
+    expect(relayed.map((c) => JSON.parse(c.body).type)).toContain('snapshot');
+
+    const request = (path: string, init?: RequestInit) =>
+      worker.fetch(new Request(`https://ot.example${path}`, init as never), env, ctx);
+    expect((await request('/api/events/ws')).status).toBe(401);
+    expect(calls.some((c) => c.path === '/ws')).toBe(false);
+
+    const login = await request('/api/auth/demo-login', { method: 'POST' });
+    const { token } = (await login.json()) as { token: string };
+    const ticketRes = await request('/api/realtime/ticket', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const { ticket, webSocketPath } = (await ticketRes.json()) as Record<string, string>;
+    expect(webSocketPath).toBe('/api/events/ws');
+    const url = `${webSocketPath}?ticket=${encodeURIComponent(ticket!)}`;
+    // A client must not be able to choose its own expiry
+    expect((await request(url, { headers: { 'X-OT-Auth-Exp': '99999999999' } })).status).toBe(200);
+    const ws = calls.find((c) => c.path === '/ws')!;
+    expect(ws.name).toBe(':live-feed');
+    expect(Number(ws.exp)).toBeLessThan(Date.now() / 1000 + 3700);
+    expect((await request(url)).status).toBe(401);
+
+    close();
+  });
+
   it('routes /api/health, /.well-known public key, and falls back to env.ASSETS for SPA routes', async () => {
     const { db, close } = createMockD1();
     let assetRequestedPath: string | null = null;

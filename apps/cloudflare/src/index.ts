@@ -19,6 +19,7 @@ import {
   loadTeslaProviderFromStorage,
   loadVolvoProviderFromStorage,
   isDisabledDemoUser,
+  EventHub,
   pollVehicleIfDue,
   runScheduledDigest,
   seedDemoData,
@@ -30,7 +31,7 @@ import {
   runMigrations,
   type D1DatabaseLike,
 } from '@opentelematics/storage';
-import { VehicleDurableObject } from './vehicle-do.js';
+import { LIVE_FEED_NAME, VehicleDurableObject } from './vehicle-do.js';
 
 export { VehicleDurableObject };
 
@@ -100,6 +101,48 @@ class DurableObjectRealtimePublisher implements RealtimePublisher {
       body: JSON.stringify(message),
     });
   }
+}
+
+const EVENTS_WS_PATH = '/api/events/ws';
+
+/**
+ * Sends events to the live-feed Durable Object. The cron and each request run in separate
+ * isolates, so dashboards cannot be reached through memory.
+ */
+function createLiveEventHub(
+  namespace: DurableObjectNamespace,
+  ctx: Pick<ExecutionContext, 'waitUntil'>,
+): EventHub {
+  const hub = new EventHub();
+  // One after another, so events arrive in order
+  let queue: Promise<unknown> = Promise.resolve();
+  hub.subscribe((event) => {
+    queue = queue
+      .then(() =>
+        namespace.get(namespace.idFromName(LIVE_FEED_NAME)).fetch('https://vehicle-do/relay', {
+          method: 'POST',
+          body: JSON.stringify(event),
+        }),
+      )
+      .catch((err) => console.error('[opentelematics] Live update failed:', err));
+    ctx.waitUntil(queue);
+  });
+  return hub;
+}
+
+/** `expSec` is when the Durable Object must drop the connection. */
+function connectWebSocket(
+  namespace: DurableObjectNamespace,
+  name: string,
+  request: Request,
+  expSec: number | undefined,
+): Promise<Response> {
+  const headers = new Headers(request.headers);
+  headers.delete('X-OT-Auth-Exp');
+  if (expSec) headers.set('X-OT-Auth-Exp', String(expSec));
+  return namespace
+    .get(namespace.idFromName(name))
+    .fetch(new Request('https://vehicle-do/ws', { method: request.method, headers }));
 }
 
 const migrationPromises = new WeakMap<object, Promise<void>>();
@@ -384,16 +427,16 @@ async function authorizeWebSocket(
 }
 
 export default {
-  async fetch(request: Request, env: CloudflareEnv, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: CloudflareEnv, ctx: ExecutionContext): Promise<Response> {
     try {
       const url = new URL(request.url);
 
       // WebSocket upgrade route — strictly gated by Auth + MFA / PAT & vehicle existence before DO
       const wsMatch = url.pathname.match(/^\/api\/vehicles\/([^/]+)\/ws$/);
-      if (wsMatch) {
-        let vehicleId: string;
+      if (wsMatch || url.pathname === EVENTS_WS_PATH) {
+        let vehicleId: string | null = null;
         try {
-          vehicleId = decodeURIComponent(wsMatch[1]!);
+          if (wsMatch) vehicleId = decodeURIComponent(wsMatch[1]!);
         } catch {
           return Response.json(
             { error: 'INVALID_VEHICLE_ID', message: 'Malformed vehicle identifier' },
@@ -420,8 +463,7 @@ export default {
         }
 
         // [HIGH-11] Verify vehicle exists before instantiating a Durable Object
-        const vehicle = await deps.storage.getVehicle(vehicleId);
-        if (!vehicle) {
+        if (vehicleId !== null && !(await deps.storage.getVehicle(vehicleId))) {
           return Response.json(
             { error: 'NOT_FOUND', message: 'Vehicle not found' },
             { status: 404 },
@@ -435,17 +477,11 @@ export default {
           );
         }
 
-        const forwardHeaders = new Headers(request.headers);
-        if (authResult.expSec) {
-          forwardHeaders.set('X-OT-Auth-Exp', String(authResult.expSec));
-        }
-        const id = env.VEHICLE_DO.idFromName(vehicleId);
-        const stub = env.VEHICLE_DO.get(id);
-        return await stub.fetch(
-          new Request('https://vehicle-do/ws', {
-            method: request.method,
-            headers: forwardHeaders,
-          }),
+        return await connectWebSocket(
+          env.VEHICLE_DO,
+          vehicleId ?? LIVE_FEED_NAME,
+          request,
+          authResult.expSec,
         );
       }
 
@@ -467,6 +503,10 @@ export default {
             { status: 500 },
           );
         }
+        if (env.VEHICLE_DO) {
+          deps.eventHub = createLiveEventHub(env.VEHICLE_DO, ctx);
+          deps.eventsWebSocketPath = EVENTS_WS_PATH;
+        }
         const app = createApp(deps);
         return await app.fetch(request, env);
       }
@@ -486,8 +526,9 @@ export default {
     }
   },
 
-  async scheduled(_controller: ScheduledController, env: CloudflareEnv, _ctx: ExecutionContext): Promise<void> {
+  async scheduled(_controller: ScheduledController, env: CloudflareEnv, ctx: ExecutionContext): Promise<void> {
     const deps = await buildDeps(env, { loadTesla: true, loadVolvo: true });
+    if (env.VEHICLE_DO) deps.eventHub = createLiveEventHub(env.VEHICLE_DO, ctx);
     if (deps.demoMode && deps.simulator) {
       await seedDemoData(deps.storage, deps.simulator);
     }

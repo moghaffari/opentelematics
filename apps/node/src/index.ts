@@ -10,6 +10,7 @@ import {
 } from '@opentelematics/core';
 import { SimulatorProvider } from '@opentelematics/provider-simulator';
 import {
+  EventHub,
   createApp,
   loadPrivacyConfig,
   loadTeslaProviderFromStorage,
@@ -159,6 +160,8 @@ async function main(): Promise<void> {
     simulator,
     runtime: 'node',
     stateMachines,
+    // Shared with the scheduler below, so its updates reach open dashboards
+    eventHub: new EventHub(),
     mfaIssuer: process.env.MFA_ISSUER ?? 'OpenTelematics',
     allowedOAuthEmails,
     publicOrigin,
