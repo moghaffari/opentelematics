@@ -1,5 +1,7 @@
 import { serve } from '@hono/node-server';
 import {
+  errorForLog,
+  redactVins,
   CostGovernor,
   GitHubOAuthProvider,
   GoogleOAuthProvider,
@@ -117,7 +119,7 @@ async function main(): Promise<void> {
       providers.register(teslaProvider);
     }
   } catch (err) {
-    console.warn('[opentelematics] Failed to load stored Tesla provider:', err);
+    console.warn('[opentelematics] Failed to load stored Tesla provider:', errorForLog(err));
   }
 
   // Load Volvo Connected Vehicle API provider if OAuth credentials are stored in SQLite
@@ -127,7 +129,7 @@ async function main(): Promise<void> {
       providers.register(volvoProvider);
     }
   } catch (err) {
-    console.warn('[opentelematics] Failed to load stored Volvo provider:', err);
+    console.warn('[opentelematics] Failed to load stored Volvo provider:', errorForLog(err));
   }
 
   const identityProviders = new IdentityProviderRegistry();
@@ -235,7 +237,7 @@ async function main(): Promise<void> {
           try {
             await pollVehicleIfDue(deps, vehicle);
           } catch (err) {
-            console.error(`[opentelematics] Poll error for ${vehicle.id}:`, err);
+            console.error(redactVins(`[opentelematics] Poll error for ${vehicle.id}:`), errorForLog(err));
           }
         }
 
@@ -256,7 +258,7 @@ async function main(): Promise<void> {
           }
         }
       } catch (err) {
-        console.error('[opentelematics] Poller cycle error:', err);
+        console.error('[opentelematics] Poller cycle error:', errorForLog(err));
       } finally {
         pollingBusy = false;
       }

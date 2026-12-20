@@ -13,7 +13,7 @@ import {
 } from '@opentelematics/core';
 import { SqliteStorageAdapter, runMigrations } from '@opentelematics/storage';
 import { NodeSqliteSqlDriver } from '@opentelematics/storage/node';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { runScheduledDigest } from '../src/digests.js';
 import { EventHub } from '../src/events.js';
@@ -232,6 +232,31 @@ describe.each([
     await t.run(5);
     expect(await t.storage.listDrives('v1')).toHaveLength(0);
     expect(await t.storage.listChargeSessions('v1')).toHaveLength(0);
+  });
+
+  it('does not log the VIN when a manual refresh fails', async () => {
+    const vin = 'YV1TEST00' + 'X1234567';
+    const { deps } = await setup();
+    const provider = deps.providers.get('fake')!;
+    provider.getOnlineState = async () => {
+      throw new Error(`Volvo GET /vehicles/${vin}/engine failed (500)`);
+    };
+    const token = await signSessionToken<SessionPayload>(
+      { sub: 'u1', email: 'owner@example.com', role: 'owner', mfaVerified: true },
+      SECRET,
+      3600,
+      START,
+    );
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await createApp(deps).request('/api/vehicles/v1/poll', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const logged = log.mock.calls.flat().join(' ');
+    log.mockRestore();
+    expect(res.status).toBe(500);
+    expect(logged).toContain('/vehicles/[VIN]/engine failed (500)');
+    expect(logged + (await res.text())).not.toContain(vin);
   });
 
   it('tells open dashboards about scheduled snapshots and about falling asleep', async () => {

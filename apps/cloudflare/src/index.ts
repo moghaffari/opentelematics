@@ -1,4 +1,6 @@
 import {
+  errorForLog,
+  redactVins,
   CostGovernor,
   GitHubOAuthProvider,
   GoogleOAuthProvider,
@@ -124,7 +126,7 @@ function createLiveEventHub(
           body: JSON.stringify(event),
         }),
       )
-      .catch((err) => console.error('[opentelematics] Live update failed:', err));
+      .catch((err) => console.error('[opentelematics] Live update failed:', errorForLog(err)));
     ctx.waitUntil(queue);
   });
   return hub;
@@ -215,7 +217,7 @@ async function buildDeps(
         providers.register(teslaProvider);
       }
     } catch (err) {
-      console.warn('[opentelematics] Failed to load stored Tesla provider:', err);
+      console.warn('[opentelematics] Failed to load stored Tesla provider:', errorForLog(err));
     }
   }
   if (opts.loadVolvo) {
@@ -225,7 +227,7 @@ async function buildDeps(
         providers.register(volvoProvider);
       }
     } catch (err) {
-      console.warn('[opentelematics] Failed to load stored Volvo provider:', err);
+      console.warn('[opentelematics] Failed to load stored Volvo provider:', errorForLog(err));
     }
   }
 
@@ -509,7 +511,7 @@ export default {
               { status: 500 },
             );
           }
-          console.error('[opentelematics] Failed to initialize Worker deps:', err);
+          console.error('[opentelematics] Failed to initialize Worker deps:', errorForLog(err));
           return Response.json(
             { error: 'INTERNAL_ERROR', message: 'Internal server error' },
             { status: 500 },
@@ -530,7 +532,7 @@ export default {
 
       return new Response('OpenTelematics Worker running', { status: 200 });
     } catch (err) {
-      console.error('[opentelematics] Unhandled worker error:', err);
+      console.error('[opentelematics] Unhandled worker error:', errorForLog(err));
       return Response.json(
         { error: 'INTERNAL_ERROR', message: 'Internal server error' },
         { status: 500 },
@@ -562,7 +564,7 @@ export default {
           });
         }
       } catch (err) {
-        console.error(`[opentelematics] Cron poll error for ${vehicle.id}:`, err);
+        console.error(redactVins(`[opentelematics] Cron poll error for ${vehicle.id}:`), errorForLog(err));
       }
     }
 
@@ -580,13 +582,13 @@ export default {
         }
       }
     } catch (err) {
-      console.error('[opentelematics] Retention pruning error:', err);
+      console.error('[opentelematics] Retention pruning error:', errorForLog(err));
     }
 
     try {
       await runScheduledDigest(deps);
     } catch (err) {
-      console.error('[opentelematics] Scheduled digest error:', err);
+      console.error('[opentelematics] Scheduled digest error:', errorForLog(err));
     }
   },
 };

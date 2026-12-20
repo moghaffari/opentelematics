@@ -16,4 +16,5 @@ export * from './security/crypto.js';
 export * from './security/totp.js';
 export * from './security/identity-provider.js';
 export * from './security/url-validator.js';
+export * from './security/redact.js';
 export * from './security/secrets.js';
