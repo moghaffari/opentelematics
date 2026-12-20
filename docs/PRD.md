@@ -16,7 +16,7 @@ Checked against the code on 2026-12-20. IDs refer to the feature tables in §6. 
 
 | Area | Features |
 |---|---|
-| Dashboard | LV-1 vehicle card, LV-2 live map, LV-3 tires, closures and software, LV-6 freshness and refresh |
+| Dashboard | LV-1 vehicle card, LV-2 live map, LV-3 tires, closures and software, LV-4 real-time updates, LV-6 freshness and refresh |
 | Drives | DR-2 route maps, DR-5 trip logbook with tax cost matching, DR-6 temperature and speed analytics |
 | Charging | CH-1 session detection, CH-2 costs, tariffs and receipts, CH-3 charge curve |
 | Health | BH-4 mileage statistics |
@@ -34,7 +34,6 @@ Checked against the code on 2026-12-20. IDs refer to the feature tables in §6. 
 | ON-4 | Supercharger billing access is opt-in and explained | Choosing the other scopes |
 | ON-5 | `docker compose up`, Raspberry Pi script, Cloudflare guide | "Deploy to Cloudflare" button |
 | ON-6 | CSV import, including TeslaMate column names | TeslaMate Postgres dump, TeslaFi format |
-| LV-4 | Live updates after a manual refresh and in the demo | Pushing scheduled checks to an open dashboard (neither the Node nor the Cloudflare scheduler is connected to the event stream the web app uses) |
 | LV-5 | Mixed brands with a vehicle switcher | Overview grid |
 | DR-1 | Automatic detection, distance, energy, efficiency | Start and end addresses (needs DR-4) |
 | DR-3 | Speed, elevation and SoC charts | Power chart |
