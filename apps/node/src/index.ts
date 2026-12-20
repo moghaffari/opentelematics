@@ -6,6 +6,7 @@ import {
   IdentityProviderRegistry,
   ProviderRegistry,
   VehicleStateMachine,
+  isUsableProductionSecret,
 } from '@opentelematics/core';
 import { SimulatorProvider } from '@opentelematics/provider-simulator';
 import {
@@ -69,10 +70,10 @@ async function main(): Promise<void> {
   const rawEncKey = process.env.ENCRYPTION_KEY?.trim() ?? '';
   const rawSessSecret = process.env.SESSION_SECRET?.trim() ?? '';
 
-  // [HIGH-05] Fail closed in production when secrets are missing or too short
-  if (!demoMode && (rawEncKey.length < 32 || rawSessSecret.length < 32)) {
+  // [HIGH-05] Fail closed in production when secrets are missing, too short, or public placeholders
+  if (!demoMode && (!isUsableProductionSecret(rawEncKey) || !isUsableProductionSecret(rawSessSecret))) {
     console.error(
-      '[opentelematics] FATAL: ENCRYPTION_KEY and SESSION_SECRET must each be at least 32 characters when DEMO_MODE is not true.',
+      '[opentelematics] FATAL: ENCRYPTION_KEY and SESSION_SECRET must each be a random value of at least 32 characters (not the example placeholder) when DEMO_MODE is not true. Generate each with: openssl rand -hex 32',
     );
     process.exit(1);
   }

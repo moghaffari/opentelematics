@@ -2,7 +2,9 @@
 set -euo pipefail
 
 # OpenTelematics — Raspberry Pi (ARM64) One-Command Docker Installer
-# Usage: curl -fsSL https://raw.githubusercontent.com/<org>/opentelematics/main/scripts/install-pi.sh | bash
+# Usage:
+#   git clone https://github.com/moghaffari/opentelematics.git ~/opentelematics
+#   cd ~/opentelematics && ./scripts/install-pi.sh
 
 INSTALL_DIR="${OPENTELEMATICS_DIR:-$HOME/opentelematics}"
 DEMO_MODE="${DEMO_MODE:-false}"
@@ -46,7 +48,7 @@ fi
 
 if [ ! -f docker-compose.yml ]; then
   echo "==> Please clone the OpenTelematics repository into ${INSTALL_DIR} or place docker-compose.yml here."
-  echo "    Example: git clone https://github.com/opentelematics/opentelematics.git ${INSTALL_DIR}"
+  echo "    Example: git clone https://github.com/moghaffari/opentelematics.git ${INSTALL_DIR}"
   exit 0
 fi
 

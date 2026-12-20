@@ -20,6 +20,7 @@ async function createTestHarness(options?: {
   demoMode?: boolean;
   authRateLimit?: { maxAttempts?: number; windowMs?: number };
   fetchImpl?: typeof fetch;
+  trustProxy?: boolean;
 }) {
   const driver = new NodeSqliteSqlDriver(':memory:');
   await runMigrations(driver);
@@ -40,12 +41,34 @@ async function createTestHarness(options?: {
     runtime: 'test',
     authRateLimit: options?.authRateLimit,
     fetchImpl: options?.fetchImpl,
+    trustProxy: options?.trustProxy,
   });
 
   return { app, storage, simulator, driver };
 }
 
 describe('@opentelematics/server API', () => {
+  it('rate limits by the right-most X-Forwarded-For hop so spoofed hops cannot bypass it', async () => {
+    const { app, driver } = await createTestHarness({
+      trustProxy: true,
+      authRateLimit: { maxAttempts: 2, windowMs: 60_000 },
+    });
+    // A different account each time, so only the per-IP limit (not the per-account one) can trigger
+    let attempt = 0;
+    const login = (xff: string) =>
+      app.request('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': xff },
+        body: JSON.stringify({ email: `missing-${attempt++}@example.com`, password: 'wrongpassword' }),
+      });
+
+    expect((await login('1.1.1.1, 203.0.113.7')).status).toBe(401);
+    expect((await login('2.2.2.2, 203.0.113.7')).status).toBe(401);
+    expect((await login('3.3.3.3, 203.0.113.7')).status).toBe(429);
+    expect((await login('3.3.3.3, 203.0.113.8')).status).toBe(401);
+    driver.close();
+  });
+
   it('enforces default-deny 401 on all protected API routes when unauthenticated (including demoMode)', async () => {
     for (const demoMode of [false, true]) {
       const { app, driver } = await createTestHarness({ demoMode });

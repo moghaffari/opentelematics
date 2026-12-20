@@ -1,0 +1,22 @@
+# Keep secrets, private config, local data and host build output out of images
+.git
+.github
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.wrangler
+**/.wrangler-dry-run
+**/wrangler.toml
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite-*
+**/*.log
+**/.DS_Store
+data
+coverage
+docs

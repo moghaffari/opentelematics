@@ -1,5 +1,7 @@
 # OpenTelematics — Work-Package Status Tracker
 
+> **Historical development log.** Work packages were carried out largely by AI agents; the role names below are agent roles, not people. Test counts are from the time of each entry.
+
 > **Last updated:** 2026-12-20
 > **Repository:** `opentelematics` (Git branch: `main`, License: AGPL-3.0-or-later)
 > **Product Focus:** Strictly **Read-Only** multi-brand vehicle telemetry (Tesla first), **Mandatory MFA + Google/GitHub OAuth** (extensible to OIDC/SAML), **OpenStreetMap (Leaflet)** maps, **Charging Receipts & Business Trip Tax Cost Matching**, deployable to **Cloudflare Workers Free Tier** or **Raspberry Pi / VPS (Docker)**.

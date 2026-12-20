@@ -3,13 +3,13 @@
 **Open-source, self-hosted, strictly read-only multi-brand vehicle telemetry platform.**  
 Monitor drives, charging sessions, battery health, API spend, and tax-deductible business trip energy costs—deployable for **$0/month on Cloudflare Workers Free Tier** or locally on a **Raspberry Pi / VPS with Docker**.
 
-> **License:** AGPL-3.0-or-later · **Status:** M0 + MVP + v1 + v2 + Security Hardened (**136/136 tests passing across 22 test files** — see [docs/STATUS.md](./docs/STATUS.md))
+> **License:** AGPL-3.0-or-later · **Status:** M0 + MVP + v1 + v2 + Security Hardened (see [docs/STATUS.md](./docs/STATUS.md))
 
 ---
 
 ## Key Features
 
-- **Strictly Read-Only by Design:** Never wakes sleeping vehicles, never sends remote commands, and never mutates car state. Uses read-only Tesla Fleet API OAuth scopes (`openid`, `offline_access`, `user_data`, `vehicle_device_data`, `vehicle_location`) with zero virtual key pairing required.
+- **Strictly Read-Only by Design:** Never wakes sleeping vehicles, never sends remote commands, and never mutates car state. Uses read-only Tesla Fleet API OAuth scopes (`openid`, `offline_access`, `user_data`, `vehicle_device_data`, `vehicle_location`) with zero virtual key pairing required. The optional Supercharger receipt sync is off by default; enabling it requests Tesla's `vehicle_charging_cmds` scope, which Tesla requires to read billing history. OpenTelematics only makes `GET` requests with it, but the token itself could be used for charging commands.
 - **Multi-Brand Hexagonal Core (Tesla + Volvo EU Data Act + Smartcar ~40 Brands):** Tesla Fleet API (`@opentelematics/provider-tesla`), Volvo Cars Connected Vehicle & Energy API v2 (`@opentelematics/provider-volvo`), and Smartcar (`@opentelematics/provider-smartcar`) plug in through the same strictly read-only `VehicleProvider` contract. Add more OEMs in a single package (see [docs/PROVIDER_GUIDE.md](./docs/PROVIDER_GUIDE.md)).
 - **Dual-Runtime ($0 Cloud or Self-Hosted Pi/VPS):** One TypeScript codebase runs on **Cloudflare Workers Free Tier** (D1 + Durable Object SQLite + KV + Cron) and **Node.js 24+ / Docker** (built-in `node:sqlite` WAL, zero native `node-gyp` compilation).
 - **Mandatory MFA + Pluggable SSO:** Default-deny `/api/*` authentication with mandatory **RFC 6238 TOTP MFA** (QR setup + hashed recovery codes), local owner login, and **Google / GitHub OAuth** behind a pluggable `IdentityProvider` (ready for OIDC & SAML 2.0).
@@ -187,7 +187,7 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │   │           └── TeslaOnboardingView.tsx# Step-by-step read-only Tesla Fleet API setup wizard
 │   │
 │   ├── cloudflare/                        # @opentelematics/cloudflare (Cloudflare Workers Entrypoint)
-│   │   ├── wrangler.toml                  # D1, KV, Durable Objects (SQLite), Cron, [env.demo] & Assets config
+│   │   ├── wrangler.toml.example          # Template: D1, KV, Durable Objects (SQLite), Cron, [env.demo] & Assets config
 │   │   ├── migrations/                    # Standard D1 SQL migrations (0001..0003)
 │   │   ├── src/
 │   │   │   ├── index.ts                   # Worker fetch() (fail-closed secrets, WS Auth/MFA gate) + cron
@@ -249,12 +249,15 @@ npm run build -w @opentelematics/web
 # 2. Authenticate with Cloudflare
 npx wrangler login
 
-# 3. Provision D1 database and KV namespace
+# 3. Create your private config (gitignored), then provision D1 and KV
+cp apps/cloudflare/wrangler.toml.example apps/cloudflare/wrangler.toml
 npx wrangler d1 create opentelematics
 npx wrangler kv namespace create CONFIG_KV
 
 # 4. Paste the generated database_id and kv id into apps/cloudflare/wrangler.toml
-#    and set DEMO_MODE = "false" for production.
+#    and replace telemetry.example.com with your own domain.
+#    No custom domain? Remove `routes`, set workers_dev = true, and set
+#    PUBLIC_BASE_URL to your https://<worker>.<subdomain>.workers.dev URL.
 
 # 5. Set required cryptographic secrets (use `openssl rand -hex 32`)
 cd apps/cloudflare
@@ -271,7 +274,7 @@ npx wrangler secret put SESSION_SECRET
 npx wrangler deploy
 ```
 
-> **Note:** D1 migrations run automatically on first request. Visit your deployed `https://<worker>.workers.dev` URL to create the owner account, enroll your TOTP authenticator app, and complete the read-only Tesla Fleet API setup wizard.
+> **Note:** D1 migrations run automatically on first request. Visit your deployed URL to create the owner account, enroll your TOTP authenticator app, and complete the read-only Tesla Fleet API setup wizard.
 
 ---
 
@@ -279,7 +282,7 @@ npx wrangler deploy
 
 #### Option A: One-Command Raspberry Pi (ARM64) Script
 ```bash
-git clone https://github.com/opentelematics/opentelematics.git ~/opentelematics
+git clone https://github.com/moghaffari/opentelematics.git ~/opentelematics
 cd ~/opentelematics
 ./scripts/install-pi.sh
 ```
@@ -288,7 +291,7 @@ The script installs Docker + Compose (if missing), generates random 256-bit `ENC
 #### Option B: Standard Docker Compose (VPS / Home Lab)
 ```bash
 cp .env.example .env
-# Edit .env: set DEMO_MODE=false and replace ENCRYPTION_KEY & SESSION_SECRET
+# Edit .env: set DEMO_MODE=false and fill in ENCRYPTION_KEY & SESSION_SECRET
 # (generate via: openssl rand -hex 32)
 
 docker compose up -d --build
@@ -325,6 +328,16 @@ npm test                               # Run all Vitest unit, storage, provider 
 | [docs/SECURITY_REVIEW.md](./docs/SECURITY_REVIEW.md) | Security & privacy audit report + production hardening checklist |
 | [docs/PROVIDER_GUIDE.md](./docs/PROVIDER_GUIDE.md) | Step-by-step contributor guide to add a new car brand in one package |
 | [docs/CLOUDFLARE_DEPLOY.md](./docs/CLOUDFLARE_DEPLOY.md) | Step-by-step Cloudflare Workers Free-Tier deployment & D1 migrations guide |
+
+---
+
+## Contributing & Security
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) to get started. Please report vulnerabilities privately as described in [SECURITY.md](./SECURITY.md).
+
+## Disclaimer
+
+OpenTelematics is an independent project. It is not affiliated with, endorsed by, or sponsored by Tesla, Volvo Cars, Hyundai, Smartcar, or any other manufacturer or service. Product names, logos, and trademarks belong to their respective owners and are used only for identification. The vehicle illustrations were generated for this project.
 
 ---
 

@@ -329,8 +329,9 @@ function getClientIp(
   if (trustProxy) {
     const xff = c.req.header('X-Forwarded-For') ?? c.req.header('x-forwarded-for');
     if (xff) {
-      const first = xff.split(',')[0]?.trim();
-      if (first) return first;
+      // Only the right-most hop is written by our own proxy; earlier hops are client-controlled
+      const nearest = xff.split(',').at(-1)?.trim();
+      if (nearest) return nearest;
     }
     const realIp = c.req.header('X-Real-IP') ?? c.req.header('x-real-ip');
     if (realIp) return realIp.trim();

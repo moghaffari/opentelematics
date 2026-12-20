@@ -10,6 +10,7 @@ import {
   type RealtimeMessage,
   type RealtimePublisher,
   type SessionPayload,
+  isUsableProductionSecret,
 } from '@opentelematics/core';
 import { SimulatorProvider } from '@opentelematics/provider-simulator';
 import {
@@ -53,7 +54,7 @@ const ONE_DAY_MS = 86_400_000;
 
 class MissingSecretsError extends Error {
   constructor() {
-    super('ENCRYPTION_KEY and SESSION_SECRET must be set via wrangler secret put');
+    super('ENCRYPTION_KEY and SESSION_SECRET must be set to random values of at least 32 characters via wrangler secret put');
     this.name = 'MissingSecretsError';
   }
 }
@@ -106,7 +107,7 @@ function resolveSecrets(env: CloudflareEnv): { encryptionKey: string; sessionSec
   const enc = env.ENCRYPTION_KEY?.trim() ?? '';
   const sess = env.SESSION_SECRET?.trim() ?? '';
 
-  if (!demoMode && (enc.length < 32 || sess.length < 32)) {
+  if (!demoMode && (!isUsableProductionSecret(enc) || !isUsableProductionSecret(sess))) {
     throw new MissingSecretsError();
   }
 

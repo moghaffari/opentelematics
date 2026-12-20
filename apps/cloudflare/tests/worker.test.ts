@@ -55,6 +55,20 @@ function createMockD1(): { db: D1Database; close: () => void } {
 const dummyCtx = {} as ExecutionContext;
 
 describe('@opentelematics/cloudflare Worker', () => {
+  it('fails closed when production secrets are publicly known placeholders', async () => {
+    const { db, close } = createMockD1();
+    const env: CloudflareEnv = {
+      DB: db,
+      DEMO_MODE: 'false',
+      ENCRYPTION_KEY: 'change-this-32-byte-encryption-key',
+      SESSION_SECRET: 'change-this-32-byte-session-secret',
+    };
+    const res = await worker.fetch(new Request('https://ot.example/api/health'), env, dummyCtx);
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: string }).error).toBe('MISSING_SECRETS');
+    close();
+  });
+
   it('fails closed with 500 MISSING_SECRETS when DEMO_MODE is not true and secrets are unset', async () => {
     const { db, close } = createMockD1();
     const env: CloudflareEnv = {

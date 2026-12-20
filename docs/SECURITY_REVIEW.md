@@ -1,5 +1,7 @@
 # OpenTelematics Security & Privacy Review
 
+> **About this report:** This is an AI-generated source-code review (the "auditor" roles below are AI agents), not an independent third-party penetration test. It records findings at the time of writing; code references may be out of date.
+
 > **Audit Date:** 2026-12-19  
 > **Scope:** `@opentelematics/core`, `@opentelematics/storage`, `@opentelematics/provider-tesla`, `@opentelematics/provider-simulator`, `@opentelematics/provider-conformance`, `@opentelematics/server`, `@opentelematics/web`, `@opentelematics/cloudflare`, `@opentelematics/node`  
 > **License:** AGPL-3.0-or-later  
@@ -32,7 +34,7 @@ OpenTelematics was audited against the security, privacy, and read-only guarante
 ### 2.1 Strictly Read-Only Vehicle Telemetry
 - **No Write Commands or Wake Calls:** `TeslaFleetProvider` (`packages/provider-tesla/src/tesla-provider.ts`) restricts HTTP requests to `method: 'GET'` (`requestJson<T>(method: 'GET', path: string)`) and intentionally omits `execute` and `wake`.
 - **Conformance Enforcement:** `runProviderConformanceSuite` (`packages/provider-conformance/src/conformance.ts`) asserts `expect(provider.execute).toBeUndefined()`, `expect(provider.wake).toBeUndefined()`, and verifies every capability belongs to `READ_ONLY_CAPABILITIES`.
-- **Read-Only Tesla OAuth Scopes:** `DEFAULT_TESLA_SCOPES` (`packages/provider-tesla/src/oauth.ts`) is strictly limited to `openid`, `offline_access`, `user_data`, `vehicle_device_data`, and `vehicle_location`. Write scopes (`vehicle_cmds`, `vehicle_charging_cmds`) are never requested, and virtual key pairing is unnecessary.
+- **Read-Only Tesla OAuth Scopes:** `DEFAULT_TESLA_SCOPES` (`packages/provider-tesla/src/oauth.ts`) is strictly limited to `openid`, `offline_access`, `user_data`, `vehicle_device_data`, and `vehicle_location`. `vehicle_cmds` is never requested. `vehicle_charging_cmds` is requested only if the owner opts in to Supercharger receipt sync, and is used solely for `GET` billing requests. Virtual key pairing is unnecessary.
 - **PKCE S256 & Encrypted OAuth State:** Tesla onboarding uses RFC 7636 PKCE (`S256`) and stores the `codeVerifier` and `clientSecret` encrypted via AES-256-GCM in settings, deleting the state record immediately after token exchange.
 - **Non-Waking Heartbeat:** `getOnlineState()` calls `GET /api/1/vehicles/{id}` only, and the Sleep-Aware State Machine stops polling parked vehicles after backoff so they enter deep sleep without vampire drain.
 

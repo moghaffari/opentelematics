@@ -13,8 +13,9 @@ services:
       HOST: "0.0.0.0"
       DATA_DIR: "/data"
       DEMO_MODE: "${DEMO_MODE:-true}"
-      ENCRYPTION_KEY: "${ENCRYPTION_KEY:-change-this-32-byte-encryption-key}"
-      SESSION_SECRET: "${SESSION_SECRET:-change-this-32-byte-session-secret}"
+      # Required unless DEMO_MODE=true; generate each with: openssl rand -hex 32
+      ENCRYPTION_KEY: "${ENCRYPTION_KEY:-}"
+      SESSION_SECRET: "${SESSION_SECRET:-}"
       MFA_ISSUER: "${MFA_ISSUER:-OpenTelematics}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
