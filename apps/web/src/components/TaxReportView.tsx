@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError, downloadCsv } from '../api/client';
 import type { TaxReport, TripCostBasis, Vehicle } from '../types';
-import { formatCurrency, formatDateTime, formatNumber } from '../utils/format';
+import { formatCurrency, formatDateTime, formatNumber, formatTimeWindow } from '../utils/format';
 
 interface TaxReportViewProps {
   vehicle: Vehicle | null;
@@ -245,7 +245,13 @@ export function TaxReportView({ vehicle }: TaxReportViewProps) {
                     {report.businessTrips.map((trip) => (
                       <tr key={trip.driveId} className="hover:bg-zinc-800/30 transition">
                         <td className="py-3 px-4 text-zinc-200 whitespace-nowrap font-medium">
-                          {formatDateTime(trip.startedAt)}
+                          {trip.timesApproximate ? (
+                            <span title="Rebuilt from odometer readings: the trip happened some time in this window.">
+                              Between {formatTimeWindow(trip.startedAt, trip.endedAt)}
+                            </span>
+                          ) : (
+                            formatDateTime(trip.startedAt)
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right text-zinc-200 whitespace-nowrap">
                           {formatNumber(trip.distanceKm, 1)} km

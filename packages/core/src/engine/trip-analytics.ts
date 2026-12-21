@@ -93,7 +93,8 @@ export function groupRoadTrips(
       if (item.kind === 'drive') {
         driveIds.push(item.drive.id);
         totalDistanceKm += Math.max(0, item.drive.distanceKm);
-        totalDriveDurationSec += Math.max(0, item.drive.durationSec);
+        // A rebuilt drive's duration is only the gap between two checks.
+        if (!item.drive.reconstructed) totalDriveDurationSec += Math.max(0, item.drive.durationSec);
         totalEnergyUsedKwh += Math.max(0, item.drive.energyUsedKwh ?? 0);
       } else {
         chargeIds.push(item.charge.id);
@@ -165,6 +166,8 @@ export function computeEfficiencyMatrix(drives: readonly Drive[]): EfficiencyCel
   >();
 
   for (const drive of drives) {
+    // A rebuilt drive has no real speed, so it fits no speed band.
+    if (drive.reconstructed) continue;
     const avgSpeed =
       drive.avgSpeedKmh != null && drive.avgSpeedKmh > 0
         ? drive.avgSpeedKmh

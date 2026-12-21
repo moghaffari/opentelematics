@@ -19,10 +19,16 @@ const EARTH_RADIUS_M = 6_371_000;
 const MAX_RECONSTRUCT_GAP_MS = 6 * 60 * 60_000;
 /** A parked battery can drift up by a point as it warms; a real charge adds more. */
 const MIN_RECONSTRUCT_SOC_GAIN = 2;
+const RECONSTRUCTED_DRIVE_NOTE_PREFIX = 'Reconstructed from odometer readings:';
 const RECONSTRUCTED_DRIVE_NOTE =
   'Reconstructed from odometer readings: the drive happened between two checks, so its times are approximate and it has no route.';
 const RECONSTRUCTED_CHARGE_NOTE =
   'Reconstructed from battery readings: the charge happened between two checks, so its times are approximate.';
+
+/** True for the note the app puts on drives it rebuilt, also when the owner added to it. */
+export function isReconstructedDriveNote(notes: string | null | undefined): boolean {
+  return typeof notes === 'string' && notes.startsWith(RECONSTRUCTED_DRIVE_NOTE_PREFIX);
+}
 
 /** Distance between two odometer readings, or 0 when a parked car may only have rounded up. */
 function odometerGainKm(
@@ -540,6 +546,7 @@ export class VehicleStateMachine {
       outsideTempAvgC: snapshot.climate?.outsideTempC ?? null,
       tag: 'untagged',
       notes: RECONSTRUCTED_DRIVE_NOTE,
+      reconstructed: true,
       createdAt: snapshot.timestamp,
       updatedAt: snapshot.timestamp,
     };

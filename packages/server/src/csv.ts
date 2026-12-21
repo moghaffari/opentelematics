@@ -53,6 +53,7 @@ export function formatDrivesCsv(drives: readonly Drive[]): string {
     'start_address',
     'end_address',
     'notes',
+    'times_approximate',
   ];
 
   const rows = drives.map((d) => [
@@ -63,7 +64,8 @@ export function formatDrivesCsv(drives: readonly Drive[]): string {
     d.status,
     d.tag,
     d.distanceKm,
-    d.durationSec,
+    // A rebuilt drive's real duration is unknown; its times are the window between two checks.
+    d.reconstructed ? null : d.durationSec,
     d.startSoc,
     d.endSoc,
     d.energyUsedKwh,
@@ -75,6 +77,7 @@ export function formatDrivesCsv(drives: readonly Drive[]): string {
     d.startAddress,
     d.endAddress,
     d.notes,
+    d.reconstructed === true,
   ]);
 
   return buildCsv(headers, rows);
@@ -145,6 +148,7 @@ export function formatTaxReportCsv(report: TaxReport): string {
     'linked_charge_id',
     'linked_invoice_number',
     'notes',
+    'times_approximate',
   ];
 
   const rows = report.businessTrips.map((t) => [
@@ -161,6 +165,7 @@ export function formatTaxReportCsv(report: TaxReport): string {
     t.linkedChargeId ?? '',
     t.linkedInvoiceNumber ?? '',
     t.notes,
+    t.timesApproximate,
   ]);
 
   return buildCsv(headers, rows);

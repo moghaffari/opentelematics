@@ -2247,3 +2247,77 @@ describe('places for AI', () => {
     expect((await save({ ...place, hiddenFromAi: 'yes' })).status).toBe(400);
   });
 });
+
+describe('drives CSV', () => {
+  it('leaves the duration of a rebuilt drive empty and says its times are approximate', async () => {
+    const { formatDrivesCsv } = await import('../src/csv.js');
+    const base = {
+      vehicleId: 'v',
+      startedAt: 0,
+      endedAt: 3_180_000,
+      status: 'completed' as const,
+      distanceKm: 2.28,
+      durationSec: 3180,
+      tag: 'private' as const,
+      createdAt: 0,
+      updatedAt: 0,
+    };
+    const [header, rebuilt, seen] = formatDrivesCsv([
+      { ...base, id: 'rebuilt', reconstructed: true },
+      { ...base, id: 'seen' },
+    ])
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.split(','));
+    const col = (name: string) => header!.indexOf(name);
+    expect(col('times_approximate')).toBeGreaterThan(-1);
+    expect(rebuilt![col('duration_sec')]).toBe('');
+    expect(rebuilt![col('times_approximate')]).toBe('true');
+    expect(seen![col('duration_sec')]).toBe('3180');
+    expect(seen![col('times_approximate')]).toBe('false');
+  });
+});
+
+describe('rebuilt drives across export, import and the tax report', () => {
+  const base = {
+    vehicleId: 'v',
+    startedAt: Date.UTC(2026, 11, 21, 12, 58),
+    endedAt: Date.UTC(2026, 11, 21, 13, 51),
+    status: 'completed' as const,
+    distanceKm: 2.28,
+    durationSec: 3180,
+    energyUsedKwh: 0.5,
+    tag: 'business' as const,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+
+  it('keeps the flag when a drives CSV is imported again', async () => {
+    const { formatDrivesCsv } = await import('../src/csv.js');
+    const { parseImportedDrives } = await import('../src/portability.js');
+    const csv = formatDrivesCsv([
+      { ...base, id: 'rebuilt', reconstructed: true, notes: 'Client visit' },
+      { ...base, id: 'seen' },
+    ]);
+    const { drives } = parseImportedDrives('v2', csv, 1);
+    expect(drives.map((d) => d.reconstructed)).toEqual([true, false]);
+  });
+
+  it('recognises rebuilt drives in older CSVs by their note', async () => {
+    const { parseImportedDrives } = await import('../src/portability.js');
+    const csv = `started_at,ended_at,distance_km,notes\r\n2026-12-21T12:58:00Z,2026-12-21T13:51:00Z,2.28,"${'Reconstructed from odometer readings: the drive happened between two checks, so its times are approximate and it has no route.'} Client"\r\n`;
+    const { drives } = parseImportedDrives('v2', csv, 1);
+    expect(drives[0]?.reconstructed).toBe(true);
+  });
+
+  it('marks rebuilt business trips in the tax report and its CSV', async () => {
+    const { formatTaxReportCsv } = await import('../src/csv.js');
+    const report = computeTaxReport('v', [{ ...base, id: 'rebuilt', reconstructed: true }, { ...base, id: 'seen', startedAt: base.startedAt - 1 }], []);
+    expect(report.businessTrips.map((t) => [t.driveId, t.timesApproximate])).toEqual([
+      ['rebuilt', true],
+      ['seen', false],
+    ]);
+    const [header, first] = formatTaxReportCsv(report).trim().split(/\r?\n/).map((l) => l.split(','));
+    expect(first![header!.indexOf('times_approximate')]).toBe('true');
+  });
+});

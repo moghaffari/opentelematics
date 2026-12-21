@@ -270,6 +270,8 @@ export interface Drive {
   outsideTempAvgC?: number | null;
   tag: DriveTag;
   notes?: string | null;
+  /** Rebuilt from two odometer readings: it happened between startedAt and endedAt. */
+  reconstructed?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -318,6 +320,8 @@ export interface TaxReportBusinessTrip {
   actualEnergyCost: number | null;
   /** Older servers leave it out. */
   currency?: string | null;
+  /** Rebuilt from odometer readings: the trip happened between startedAt and endedAt. */
+  timesApproximate?: boolean;
   notes: string | null;
   linkedChargeId?: string;
   linkedInvoiceNumber?: string;

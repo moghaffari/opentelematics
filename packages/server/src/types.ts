@@ -100,6 +100,8 @@ export interface TaxReportBusinessTrip {
   actualEnergyCost: number | null;
   /** Currency of the charge the price came from; null when unpriced. */
   currency: string | null;
+  /** Rebuilt from odometer readings: the trip happened between startedAt and endedAt. */
+  timesApproximate: boolean;
   notes: string | null;
   linkedChargeId?: string;
   linkedInvoiceNumber?: string;

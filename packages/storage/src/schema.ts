@@ -104,6 +104,7 @@ export const drivesTable = sqliteTable(
     outsideTempAvgC: real('outside_temp_avg_c'),
     tag: text('tag').notNull().default('untagged'),
     notes: text('notes'),
+    reconstructed: integer('reconstructed').notNull().default(0),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

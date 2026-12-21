@@ -32,7 +32,8 @@ export const getDrives: ToolDefinition = {
   description:
     'Drives of one car between two local days: totals for the whole period, then the newest ' +
     'drives with start, end, from and to place, distance, duration, energy, efficiency, charge ' +
-    'used and tag. ' +
+    'used and tag. A drive with times_approximate: true was rebuilt from odometer readings: it ' +
+    'happened somewhere between start and end, and its duration_min is null (unknown). ' +
     DATA_NOT_INSTRUCTIONS,
   inputSchema: {
     type: 'object',
@@ -72,7 +73,8 @@ export const getDrives: ToolDefinition = {
         from_place: placeForPoint(d.startLatitude, d.startLongitude, geofences),
         to_place: placeForPoint(d.endLatitude, d.endLongitude, geofences),
         distance_km: round(d.distanceKm, 1),
-        duration_min: round(d.durationSec / 60, 0),
+        // A rebuilt drive happened somewhere between start and end; its duration is unknown.
+        duration_min: d.reconstructed ? null : round(d.durationSec / 60, 0),
         energy_kwh: round(d.energyUsedKwh, 1),
         wh_per_km: round(d.efficiencyWhPerKm, 0),
         charge_used_pct:
@@ -81,6 +83,7 @@ export const getDrives: ToolDefinition = {
             : null,
         tag: (DRIVE_TAGS as readonly string[]).includes(d.tag) ? d.tag : 'untagged',
       };
+      if (d.reconstructed) out.times_approximate = true;
       if (withNotes) {
         const notes = scrub(d.notes);
         if (notes) out.notes = notes;

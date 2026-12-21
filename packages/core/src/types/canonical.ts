@@ -237,6 +237,12 @@ export interface Drive {
   outsideTempAvgC?: number | null;
   tag: DriveTag;
   notes?: string | null;
+  /**
+   * True when the drive was rebuilt from two odometer readings: it happened somewhere
+   * between `startedAt` and `endedAt`, so `durationSec` is only the length of that window
+   * and the real duration and speed are unknown.
+   */
+  reconstructed?: boolean;
   createdAt: number;
   updatedAt: number;
 }

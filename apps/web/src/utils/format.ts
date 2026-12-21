@@ -37,6 +37,16 @@ export function formatDateTime(timestampMs: number | null | undefined): string {
   });
 }
 
+/** Start date and time, then the end time ("…, 13:58 – 14:51"); both dates when it crosses midnight. */
+export function formatTimeWindow(fromMs: number, toMs: number | null | undefined): string {
+  if (!toMs) return formatDateTime(fromMs);
+  const sameDay = new Date(fromMs).toDateString() === new Date(toMs).toDateString();
+  const end = sameDay
+    ? new Date(toMs).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    : formatDateTime(toMs);
+  return `${formatDateTime(fromMs)} – ${end}`;
+}
+
 export function formatDateShort(timestampMs: number | null | undefined): string {
   if (!timestampMs) return '—';
   return new Date(timestampMs).toLocaleDateString(undefined, {

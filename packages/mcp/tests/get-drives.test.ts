@@ -30,6 +30,7 @@ describe('get_drives', () => {
     expect(TOOLS).toContain(getDrives);
     expect(getDrives.requiredScope).toBe('read:drives');
     expect(getDrives.inputSchema.required).toEqual(['from', 'to']);
+    expect(getDrives.description).toContain('times_approximate');
     expect(getDrives.inputSchema.properties.tag?.enum).toEqual(['business', 'private', 'untagged']);
   });
 
@@ -134,6 +135,18 @@ describe('get_drives', () => {
     const answer = await run(f, { car: 'Blue EX40', from: '2026-06-10', to: '2026-06-10' }, ['read:location']);
     expect(answer.items[0]).not.toHaveProperty('from_address');
     expect(answer.items[0]).toMatchObject({ to_address: 'Work' });
+  });
+
+  it('says the duration of a rebuilt drive is unknown', async () => {
+    await f.storage.upsertDrive(
+      drive(VOLVO_ID, Date.UTC(2026, 5, 10, 6), { durationSec: 53 * 60, reconstructed: true }),
+    );
+    await f.storage.upsertDrive(drive(VOLVO_ID, Date.UTC(2026, 5, 10, 9)));
+    const answer = await run(f, { car: 'Blue EX40', from: '2026-06-10', to: '2026-06-10' });
+    const [seen, rebuilt] = answer.items;
+    expect(rebuilt).toMatchObject({ duration_min: null, times_approximate: true });
+    expect(seen).toMatchObject({ duration_min: 30 });
+    expect(seen).not.toHaveProperty('times_approximate');
   });
 
   it('filters by tag', async () => {

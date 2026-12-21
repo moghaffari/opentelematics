@@ -1,4 +1,11 @@
-import type { ChargeSession, ChargerType, Drive, DriveTag, Position } from '@opentelematics/core';
+import {
+  isReconstructedDriveNote,
+  type ChargeSession,
+  type ChargerType,
+  type Drive,
+  type DriveTag,
+  type Position,
+} from '@opentelematics/core';
 
 export const MAX_CSV_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_CSV_ROWS = 5_000;
@@ -299,6 +306,10 @@ export function parseImportedDrives(
       outsideTempAvgC: parseNumber(pickField(row, ['outside_temp_avg_c', 'outside_temp_avg'])),
       tag: parseTag(pickField(row, ['tag'])),
       notes: pickField(row, ['notes', 'note']) ?? null,
+      // Our own export says so; older exports carry the app's note on rebuilt drives.
+      reconstructed:
+        ['true', '1', 'yes'].includes((pickField(row, ['times_approximate']) ?? '').trim().toLowerCase()) ||
+        isReconstructedDriveNote(pickField(row, ['notes', 'note'])),
       createdAt: nowMs,
       updatedAt: nowMs,
     });
