@@ -22,3 +22,24 @@ export function placeForPoint(
   if (findMatchingGeofence(lat, lon, hidden)) return UNNAMED_PLACE;
   return placeName(findMatchingGeofence(lat, lon, geofences));
 }
+
+/**
+ * A stored street address for `read:location` answers. Null when it holds a
+ * hidden place's name, because the poller copies place names into addresses.
+ */
+export function safeAddress(
+  address: string | null | undefined,
+  geofences: readonly Geofence[],
+): string | null {
+  const text = cleanText(address);
+  if (!text) return null;
+  const lower = text.toLowerCase();
+  for (const g of geofences) {
+    if (!g.hiddenFromAi) continue;
+    for (const name of [g.name, g.aiName]) {
+      const hidden = cleanText(name)?.toLowerCase();
+      if (hidden && lower.includes(hidden)) return null;
+    }
+  }
+  return text;
+}

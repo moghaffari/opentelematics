@@ -1,0 +1,139 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { TOOLS, ToolError, getDrives } from '../src/index.js';
+import { HOUR, TESLA_ID, VOLVO_ID, createFixture, drive, leaksIn, type Fixture } from './fixtures.js';
+
+type Answer = {
+  car: string;
+  from: string;
+  to: string;
+  totals: { drives: number; distance_km: number; energy_kwh: number; avg_wh_per_km: number | null };
+  total_count: number;
+  items: Record<string, unknown>[];
+};
+
+const run = async (f: Fixture, args: Record<string, unknown>, scopes: string[] = []) =>
+  (await getDrives.run(args, f.ctx(scopes))) as Answer;
+
+// 2026-06-30 23:30 in Berlin (UTC+2).
+const LATE_ON_TO_DAY = Date.UTC(2026, 5, 30, 21, 30);
+// 2026-07-01 00:00 in Berlin: the day after `to`.
+const NEXT_DAY = Date.UTC(2026, 5, 30, 22, 0);
+
+describe('get_drives', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await createFixture();
+  });
+  afterEach(() => f.close());
+
+  it('is registered with read:drives', () => {
+    expect(TOOLS).toContain(getDrives);
+    expect(getDrives.requiredScope).toBe('read:drives');
+    expect(getDrives.inputSchema.required).toEqual(['from', 'to']);
+    expect(getDrives.inputSchema.properties.tag?.enum).toEqual(['business', 'private', 'untagged']);
+  });
+
+  it('includes a drive at 23:30 on the "to" day and not one at midnight after', async () => {
+    await f.storage.upsertDrive(drive(TESLA_ID, LATE_ON_TO_DAY));
+    await f.storage.upsertDrive(drive(TESLA_ID, NEXT_DAY));
+    const answer = await run(f, { car: 'Tesla Model Y', from: '2026-06-30', to: '2026-06-30' });
+    expect(answer.total_count).toBe(1);
+    expect(answer.items[0]?.start).toBe('2026-06-30 night');
+  });
+
+  it('lists 20 drives by default and totals all of them', async () => {
+    for (let i = 0; i < 25; i++) {
+      await f.storage.upsertDrive(drive(TESLA_ID, Date.UTC(2026, 5, 1) + i * HOUR));
+    }
+    const answer = await run(f, { car: 'tesla model y', from: '2026-06-01', to: '2026-06-30' });
+    expect(answer.items).toHaveLength(20);
+    expect(answer.total_count).toBe(25);
+    expect(answer.totals).toEqual({
+      drives: 25,
+      distance_km: 308.6,
+      energy_kwh: 53.1,
+      avg_wh_per_km: 172,
+    });
+    const limited = await run(f, { car: 'Tesla Model Y', from: '2026-06-01', to: '2026-06-30', limit: 50 });
+    expect(limited.items).toHaveLength(25);
+  });
+
+  it('refuses a limit over 50 and an unknown tag', async () => {
+    const base = { car: 'Blue EX40', from: '2026-06-01', to: '2026-06-30' };
+    await expect(getDrives.run({ ...base, limit: 51 }, f.ctx())).rejects.toBeInstanceOf(ToolError);
+    await expect(getDrives.run({ ...base, tag: 'secret' }, f.ctx())).rejects.toBeInstanceOf(ToolError);
+  });
+
+  it('builds each drive field by field, with place names and no coordinates by default', async () => {
+    await f.storage.upsertDrive(
+      drive(VOLVO_ID, Date.UTC(2026, 5, 10, 6), { tag: 'business', notes: 'Client\nvisit' }),
+    );
+    const answer = await run(f, { car: 'Blue EX40', from: '2026-06-10', to: '2026-06-10' });
+    expect(answer.items[0]).toEqual({
+      start: '2026-06-10 morning',
+      end: '2026-06-10 morning',
+      from_place: 'unnamed place',
+      to_place: 'Work',
+      distance_km: 12.3,
+      duration_min: 30,
+      energy_kwh: 2.1,
+      wh_per_km: 172,
+      charge_used_pct: 3,
+      tag: 'business',
+    });
+  });
+
+  it('adds notes with read:notes and coordinates and addresses with read:location', async () => {
+    await f.storage.upsertDrive(
+      drive(VOLVO_ID, Date.UTC(2026, 5, 10, 6), { notes: 'Client\nvisit', startLatitude: 52.5200049 }),
+    );
+    const answer = await run(f, { car: 'Blue EX40', from: '2026-06-10', to: '2026-06-10' }, [
+      'read:notes',
+      'read:location',
+      'share:times',
+    ]);
+    expect(answer.items[0]).toMatchObject({
+      start: '2026-06-10T08:00+02:00',
+      notes: 'Client visit',
+      from_lat: 52.52,
+      from_lon: 13.405,
+      to_lat: 52.5,
+      to_lon: 13.3,
+      to_address: 'Office',
+    });
+    // The start address is the hidden place's name, so it stays out.
+    expect(answer.items[0]).not.toHaveProperty('from_address');
+  });
+
+  it('filters by tag', async () => {
+    await f.storage.upsertDrive(drive(TESLA_ID, Date.UTC(2026, 5, 2), { tag: 'business' }));
+    await f.storage.upsertDrive(drive(TESLA_ID, Date.UTC(2026, 5, 3), { tag: 'private' }));
+    const answer = await run(f, { car: 'Tesla Model Y', from: '2026-06-01', to: '2026-06-30', tag: 'private' });
+    expect(answer.total_count).toBe(1);
+    expect(answer.items[0]?.tag).toBe('private');
+  });
+
+  it('returns zero totals for a car with no drives', async () => {
+    const answer = await run(f, { car: 'New car', from: '2026-06-01', to: '2026-06-30' });
+    expect(answer).toEqual({
+      car: 'New car',
+      from: '2026-06-01',
+      to: '2026-06-30',
+      totals: { drives: 0, distance_km: 0, energy_kwh: 0, avg_wh_per_km: null },
+      total_count: 0,
+      items: [],
+    });
+  });
+
+  it('leaks nothing with every switch on', async () => {
+    await f.storage.upsertDrive(drive(TESLA_ID, Date.UTC(2026, 5, 2), { notes: 'see 5YJYGDEE1MF000001' }));
+    const answer = await run(f, { car: 'Tesla Model Y', from: '2026-06-01', to: '2026-06-30' }, [
+      'read:notes',
+      'read:location',
+      'share:times',
+      'read:receipts',
+    ]);
+    expect(leaksIn(JSON.stringify(answer), f.secrets)).toEqual([]);
+    expect(JSON.stringify(answer)).not.toContain('Musterstr');
+  });
+});
