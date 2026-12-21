@@ -30,6 +30,7 @@ describe('get_drives', () => {
     expect(TOOLS).toContain(getDrives);
     expect(getDrives.requiredScope).toBe('read:drives');
     expect(getDrives.inputSchema.required).toEqual(['from', 'to']);
+    expect(getDrives.description).toContain('times_approximate');
     expect(getDrives.inputSchema.properties.tag?.enum).toEqual(['business', 'private', 'untagged']);
   });
 

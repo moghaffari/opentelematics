@@ -420,8 +420,8 @@ export const MIGRATIONS: readonly Migration[] = [
     id: '0009_drive_reconstructed',
     statements: [
       `ALTER TABLE drives ADD COLUMN reconstructed INTEGER NOT NULL DEFAULT 0`,
-      // Drives rebuilt before this flag existed carry a fixed note.
-      `UPDATE drives SET reconstructed = 1 WHERE notes = 'Reconstructed from odometer readings: the drive happened between two checks, so its times are approximate and it has no route.'`,
+      // Drives rebuilt before this flag existed carry a fixed note, perhaps with more text added.
+      `UPDATE drives SET reconstructed = 1 WHERE notes LIKE 'Reconstructed from odometer readings:%'`,
     ],
   },
 ];

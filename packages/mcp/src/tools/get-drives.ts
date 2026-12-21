@@ -32,7 +32,8 @@ export const getDrives: ToolDefinition = {
   description:
     'Drives of one car between two local days: totals for the whole period, then the newest ' +
     'drives with start, end, from and to place, distance, duration, energy, efficiency, charge ' +
-    'used and tag. ' +
+    'used and tag. A drive with times_approximate: true was rebuilt from odometer readings: it ' +
+    'happened somewhere between start and end, and its duration_min is null (unknown). ' +
     DATA_NOT_INSTRUCTIONS,
   inputSchema: {
     type: 'object',

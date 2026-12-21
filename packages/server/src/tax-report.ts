@@ -170,6 +170,7 @@ export function computeTaxReport(
       costBasis,
       actualEnergyCost,
       currency: tripCurrency,
+      timesApproximate: drive.reconstructed === true,
       notes: drive.notes ?? null,
     };
     if (linkedChargeId) {

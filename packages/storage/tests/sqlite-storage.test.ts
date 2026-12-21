@@ -74,6 +74,7 @@ describe('SqliteStorageAdapter with NodeSqliteSqlDriver (:memory:)', () => {
     await storage.upsertDrive({ ...drive, id: 'd-new', reconstructed: true });
     await storage.upsertDrive({ ...drive, id: 'd-plain' });
     await storage.upsertDrive({ ...drive, id: 'd-old', notes: 'Reconstructed from odometer readings: the drive happened between two checks, so its times are approximate and it has no route.' });
+    await storage.upsertDrive({ ...drive, id: 'd-old-edited', notes: 'Reconstructed from odometer readings: the drive happened between two checks, so its times are approximate and it has no route. Went to the bakery.' });
     expect((await storage.getDrive('d-new'))?.reconstructed).toBe(true);
     expect((await storage.getDrive('d-plain'))?.reconstructed).toBe(false);
 
@@ -82,6 +83,7 @@ describe('SqliteStorageAdapter with NodeSqliteSqlDriver (:memory:)', () => {
     await driver.execute(`DELETE FROM _migrations WHERE id = '0009_drive_reconstructed'`);
     await runMigrations(driver);
     expect((await storage.getDrive('d-old'))?.reconstructed).toBe(true);
+    expect((await storage.getDrive('d-old-edited'))?.reconstructed).toBe(true);
     expect((await storage.getDrive('d-plain'))?.reconstructed).toBe(false);
   });
 

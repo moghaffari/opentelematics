@@ -148,6 +148,7 @@ export function formatTaxReportCsv(report: TaxReport): string {
     'linked_charge_id',
     'linked_invoice_number',
     'notes',
+    'times_approximate',
   ];
 
   const rows = report.businessTrips.map((t) => [
@@ -164,6 +165,7 @@ export function formatTaxReportCsv(report: TaxReport): string {
     t.linkedChargeId ?? '',
     t.linkedInvoiceNumber ?? '',
     t.notes,
+    t.timesApproximate,
   ]);
 
   return buildCsv(headers, rows);

@@ -37,7 +37,7 @@ export function formatDateTime(timestampMs: number | null | undefined): string {
   });
 }
 
-/** "Dec 21, 13:58 – 14:51", or both dates when the window crosses midnight. */
+/** Start date and time, then the end time ("…, 13:58 – 14:51"); both dates when it crosses midnight. */
 export function formatTimeWindow(fromMs: number, toMs: number | null | undefined): string {
   if (!toMs) return formatDateTime(fromMs);
   const sameDay = new Date(fromMs).toDateString() === new Date(toMs).toDateString();

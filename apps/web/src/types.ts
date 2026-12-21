@@ -320,6 +320,8 @@ export interface TaxReportBusinessTrip {
   actualEnergyCost: number | null;
   /** Older servers leave it out. */
   currency?: string | null;
+  /** Rebuilt from odometer readings: the trip happened between startedAt and endedAt. */
+  timesApproximate?: boolean;
   notes: string | null;
   linkedChargeId?: string;
   linkedInvoiceNumber?: string;
