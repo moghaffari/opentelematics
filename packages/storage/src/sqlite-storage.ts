@@ -150,6 +150,7 @@ function mapDriveRow(row: Record<string, unknown>): Drive {
     outsideTempAvgC: row.outside_temp_avg_c != null ? Number(row.outside_temp_avg_c) : null,
     tag: String(row.tag) as DriveTag,
     notes: (row.notes as string | null) ?? null,
+    reconstructed: Number(row.reconstructed ?? 0) === 1,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -729,8 +730,8 @@ export class SqliteStorageAdapter implements StorageAdapter {
         start_odometer_km, end_odometer_km, distance_km, duration_sec,
         start_soc, end_soc, energy_used_kwh, efficiency_wh_per_km,
         max_speed_kmh, avg_speed_kmh, outside_temp_avg_c,
-        tag, notes, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        tag, notes, reconstructed, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         ended_at = excluded.ended_at,
         status = excluded.status,
@@ -753,6 +754,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
         outside_temp_avg_c = excluded.outside_temp_avg_c,
         tag = excluded.tag,
         notes = excluded.notes,
+        reconstructed = MAX(drives.reconstructed, excluded.reconstructed),
         updated_at = excluded.updated_at`,
       [
         d.id,
@@ -779,6 +781,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
         d.outsideTempAvgC ?? null,
         d.tag,
         d.notes ?? null,
+        d.reconstructed ? 1 : 0,
         d.createdAt,
         d.updatedAt,
       ],

@@ -58,6 +58,33 @@ describe('SqliteStorageAdapter with NodeSqliteSqlDriver (:memory:)', () => {
     expect(work).toMatchObject({ aiName: null, hiddenFromAi: false });
   });
 
+  it('stores whether a drive was rebuilt, and marks old rebuilt drives once', async () => {
+    await storage.upsertVehicle(makeVehicle());
+    const drive = {
+      vehicleId: 'veh-1',
+      startedAt: 1,
+      endedAt: 2,
+      status: 'completed' as const,
+      distanceKm: 2,
+      durationSec: 3000,
+      tag: 'untagged' as const,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    await storage.upsertDrive({ ...drive, id: 'd-new', reconstructed: true });
+    await storage.upsertDrive({ ...drive, id: 'd-plain' });
+    await storage.upsertDrive({ ...drive, id: 'd-old', notes: 'Reconstructed from odometer readings: the drive happened between two checks, so its times are approximate and it has no route.' });
+    expect((await storage.getDrive('d-new'))?.reconstructed).toBe(true);
+    expect((await storage.getDrive('d-plain'))?.reconstructed).toBe(false);
+
+    // A database from before the flag: its rebuilt drives are found by their note.
+    await driver.execute(`UPDATE drives SET reconstructed = 0`);
+    await driver.execute(`DELETE FROM _migrations WHERE id = '0009_drive_reconstructed'`);
+    await runMigrations(driver);
+    expect((await storage.getDrive('d-old'))?.reconstructed).toBe(true);
+    expect((await storage.getDrive('d-plain'))?.reconstructed).toBe(false);
+  });
+
   it('runs migrations idempotently', async () => {
     const secondRun = await runMigrations(driver);
     expect(secondRun).toEqual([]);

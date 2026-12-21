@@ -270,6 +270,8 @@ export interface Drive {
   outsideTempAvgC?: number | null;
   tag: DriveTag;
   notes?: string | null;
+  /** Rebuilt from two odometer readings: it happened between startedAt and endedAt. */
+  reconstructed?: boolean;
   createdAt: number;
   updatedAt: number;
 }

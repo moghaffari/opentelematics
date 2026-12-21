@@ -416,6 +416,14 @@ export const MIGRATIONS: readonly Migration[] = [
       `ALTER TABLE geofences ADD COLUMN hidden_from_ai INTEGER NOT NULL DEFAULT 0`,
     ],
   },
+  {
+    id: '0009_drive_reconstructed',
+    statements: [
+      `ALTER TABLE drives ADD COLUMN reconstructed INTEGER NOT NULL DEFAULT 0`,
+      // Drives rebuilt before this flag existed carry a fixed note.
+      `UPDATE drives SET reconstructed = 1 WHERE notes = 'Reconstructed from odometer readings: the drive happened between two checks, so its times are approximate and it has no route.'`,
+    ],
+  },
 ];
 
 /**

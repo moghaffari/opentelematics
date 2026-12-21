@@ -199,3 +199,46 @@ describe('WP-21 Trip Analytics (Road Trips, Efficiency Matrix, Sentry Cost)', ()
     ]);
   });
 });
+
+describe('rebuilt drives in trip statistics', () => {
+  const base = {
+    vehicleId: 'veh-1',
+    status: 'completed' as const,
+    tag: 'private' as const,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+  const t0 = Date.UTC(2026, 6, 1, 8);
+  const observed: Drive = {
+    ...base,
+    id: 'seen',
+    startedAt: t0,
+    endedAt: t0 + 3_600_000,
+    distanceKm: 100,
+    durationSec: 3600,
+    energyUsedKwh: 15,
+    outsideTempAvgC: 20,
+  };
+  // 2 km in a 53-minute gap between two checks: the real drive was much shorter.
+  const rebuilt: Drive = {
+    ...base,
+    id: 'rebuilt',
+    startedAt: t0 + 3_700_000,
+    endedAt: t0 + 3_700_000 + 53 * 60_000,
+    distanceKm: 2,
+    durationSec: 53 * 60,
+    energyUsedKwh: 0.4,
+    outsideTempAvgC: 20,
+    reconstructed: true,
+  };
+
+  it('counts their distance but not their duration in a road trip', () => {
+    const [trip] = groupRoadTrips([observed, rebuilt], [], { minTotalKm: 0 });
+    expect(trip).toMatchObject({ totalDistanceKm: 102, totalDriveDurationSec: 3600 });
+  });
+
+  it('leaves them out of the speed and temperature matrix', () => {
+    const cells = computeEfficiencyMatrix([observed, rebuilt]);
+    expect(cells.reduce((n, c) => n + c.driveCount, 0)).toBe(1);
+  });
+});

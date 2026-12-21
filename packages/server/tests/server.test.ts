@@ -2247,3 +2247,33 @@ describe('places for AI', () => {
     expect((await save({ ...place, hiddenFromAi: 'yes' })).status).toBe(400);
   });
 });
+
+describe('drives CSV', () => {
+  it('leaves the duration of a rebuilt drive empty and says its times are approximate', async () => {
+    const { formatDrivesCsv } = await import('../src/csv.js');
+    const base = {
+      vehicleId: 'v',
+      startedAt: 0,
+      endedAt: 3_180_000,
+      status: 'completed' as const,
+      distanceKm: 2.28,
+      durationSec: 3180,
+      tag: 'private' as const,
+      createdAt: 0,
+      updatedAt: 0,
+    };
+    const [header, rebuilt, seen] = formatDrivesCsv([
+      { ...base, id: 'rebuilt', reconstructed: true },
+      { ...base, id: 'seen' },
+    ])
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.split(','));
+    const col = (name: string) => header!.indexOf(name);
+    expect(col('times_approximate')).toBeGreaterThan(-1);
+    expect(rebuilt![col('duration_sec')]).toBe('');
+    expect(rebuilt![col('times_approximate')]).toBe('true');
+    expect(seen![col('duration_sec')]).toBe('3180');
+    expect(seen![col('times_approximate')]).toBe('false');
+  });
+});

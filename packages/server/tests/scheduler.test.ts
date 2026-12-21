@@ -182,6 +182,16 @@ describe.each([
     expect(parkings.map((p) => p.status).sort()).toEqual(['completed', 'in_progress']);
   });
 
+  it('marks a drive rebuilt from odometer readings, and not an observed one', async () => {
+    const t = await setup(overrides());
+    t.car.online = 'online';
+    await t.run(25); // inside a quiet window
+    await t.drive(1);
+    await t.run(45);
+    const [rebuilt] = await t.storage.listDrives('v1');
+    expect(rebuilt).toMatchObject({ distanceKm: 1, reconstructed: true });
+  });
+
   it('keeps the full distance when the car drives off from sleep', async () => {
     const t = await setup(overrides());
     await t.run(1);

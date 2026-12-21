@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError, downloadCsv } from '../api/client';
 import type { Drive, DriveTag, Position, Vehicle } from '../types';
-import { formatDateTime, formatDuration, formatNumber } from '../utils/format';
+import { formatDateTime, formatDuration, formatNumber, formatTimeWindow } from '../utils/format';
 import { LeafletMap, type RoutePoint } from './LeafletMap';
 
 interface DrivesViewProps {
@@ -246,7 +246,9 @@ export function DrivesView({ vehicle }: DrivesViewProps) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold text-zinc-100">
-                        {formatDateTime(drive.startedAt)}
+                        {drive.reconstructed
+                          ? `Between ${formatTimeWindow(drive.startedAt, drive.endedAt)}`
+                          : formatDateTime(drive.startedAt)}
                       </span>
                       <TagBadge tag={drive.tag} />
                     </div>
@@ -258,7 +260,15 @@ export function DrivesView({ vehicle }: DrivesViewProps) {
                   <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-zinc-400">
                     <div className="flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 text-zinc-500" />
-                      <span>{formatDuration(drive.durationSec)}</span>
+                      <span
+                        title={
+                          drive.reconstructed
+                            ? 'This drive happened between two checks of the car, so its real duration is unknown.'
+                            : undefined
+                        }
+                      >
+                        {drive.reconstructed ? 'Duration unknown' : formatDuration(drive.durationSec)}
+                      </span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-400" />
@@ -305,8 +315,14 @@ export function DrivesView({ vehicle }: DrivesViewProps) {
                     <TagBadge tag={selectedDrive.tag} />
                   </div>
                   <div className="text-xs text-zinc-400 mt-0.5">
-                    {formatDateTime(selectedDrive.startedAt)}
-                    {selectedDrive.endedAt ? ` → ${formatDateTime(selectedDrive.endedAt)}` : ' (In progress)'}
+                    {selectedDrive.reconstructed
+                      ? `Some time between ${formatTimeWindow(selectedDrive.startedAt, selectedDrive.endedAt)} (rebuilt from odometer readings)`
+                      : (
+                        <>
+                          {formatDateTime(selectedDrive.startedAt)}
+                          {selectedDrive.endedAt ? ` → ${formatDateTime(selectedDrive.endedAt)}` : ' (In progress)'}
+                        </>
+                      )}
                   </div>
                 </div>
                 <button
@@ -355,7 +371,10 @@ export function DrivesView({ vehicle }: DrivesViewProps) {
               {/* Stats Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <StatBox label="Distance" value={`${formatNumber(selectedDrive.distanceKm, 2)} km`} />
-                <StatBox label="Duration" value={formatDuration(selectedDrive.durationSec)} />
+                <StatBox
+                  label="Duration"
+                  value={selectedDrive.reconstructed ? 'Unknown' : formatDuration(selectedDrive.durationSec)}
+                />
                 <StatBox
                   label="Energy"
                   value={

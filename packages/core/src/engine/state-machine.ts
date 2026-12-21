@@ -540,6 +540,7 @@ export class VehicleStateMachine {
       outsideTempAvgC: snapshot.climate?.outsideTempC ?? null,
       tag: 'untagged',
       notes: RECONSTRUCTED_DRIVE_NOTE,
+      reconstructed: true,
       createdAt: snapshot.timestamp,
       updatedAt: snapshot.timestamp,
     };
