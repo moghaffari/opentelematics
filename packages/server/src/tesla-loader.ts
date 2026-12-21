@@ -1,3 +1,4 @@
+import { freeVehicleName } from './vehicle-names.js';
 import {
   decryptAesGcm,
   encryptAesGcm,
@@ -197,7 +198,9 @@ export async function syncTeslaVehicles(
       providerId: provider.id,
       externalId: info.externalId,
       vin: info.vin ?? existing?.vin ?? null,
-      displayName: existing?.displayName || info.displayName || 'Tesla Vehicle',
+      displayName:
+        existing?.displayName ||
+        (await freeVehicleName(storage, info.displayName || 'Tesla Vehicle')),
       make: info.make || existing?.make || 'Tesla',
       model: existing?.model ?? info.model ?? null,
       year: info.year ?? existing?.year ?? null,

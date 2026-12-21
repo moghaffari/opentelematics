@@ -1,3 +1,4 @@
+import { freeVehicleName } from './vehicle-names.js';
 import type {
   AlertRecord,
   AutoTagRule,
@@ -605,7 +606,7 @@ async function saveDemoVehicle(
     providerId: simulator.id,
     externalId: info.externalId,
     vin: info.vin ?? null,
-    displayName: info.displayName,
+    displayName: await freeVehicleName(storage, info.displayName),
     make: info.make,
     model: info.model ?? null,
     year: info.year ?? null,

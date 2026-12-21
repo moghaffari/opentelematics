@@ -23,6 +23,7 @@ import {
   generateTotpSecret,
   groupRoadTrips,
   hashPassword,
+  normalizeVehicleName,
   hashRecoveryCode,
   hashToken,
   signSessionToken,
@@ -2420,6 +2421,17 @@ function validateOnboardingRedirectUri(
         );
       }
       nextDisplayName = body.displayName.trim();
+      // Names are how people and AI assistants pick a car, so they must be unique.
+      const wanted = normalizeVehicleName(nextDisplayName);
+      const clash = (await deps.storage.listVehicles()).some(
+        (other) => other.id !== id && normalizeVehicleName(other.displayName) === wanted,
+      );
+      if (clash) {
+        return c.json(
+          { error: 'DUPLICATE_NAME', message: 'Another vehicle already has this name' },
+          409,
+        );
+      }
     }
 
     let nextModel = existing.model;

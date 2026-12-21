@@ -19,6 +19,7 @@ import {
   loadVolvoProviderFromStorage,
   pollVehicleIfDue,
   runScheduledDigest,
+  ensureUniqueVehicleNames,
   seedDemoData,
   type ServerDeps,
 } from '@opentelematics/server';
@@ -103,6 +104,7 @@ async function main(): Promise<void> {
   const driver = new NodeSqliteSqlDriver({ filename: dbPath, walMode: true });
   await runMigrations(driver);
   const storage = new SqliteStorageAdapter(driver);
+  await ensureUniqueVehicleNames(storage);
 
   const providers = new ProviderRegistry();
   let simulator: SimulatorProvider | undefined;

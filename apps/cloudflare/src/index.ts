@@ -24,6 +24,7 @@ import {
   EventHub,
   pollVehicleIfDue,
   runScheduledDigest,
+  ensureUniqueVehicleNames,
   seedDemoData,
   type ServerDeps,
 } from '@opentelematics/server';
@@ -186,6 +187,8 @@ async function buildDeps(
     let promise = migrationPromises.get(env.DB);
     if (!promise) {
       promise = runMigrations(driver)
+        // One-time rename of duplicate car names; a no-op after the first run.
+        .then(() => ensureUniqueVehicleNames(new SqliteStorageAdapter(driver)))
         .then(() => undefined)
         .catch((err) => {
           migrationPromises.delete(env.DB);
