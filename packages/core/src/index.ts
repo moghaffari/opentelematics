@@ -12,6 +12,7 @@ export * from './engine/trip-analytics.js';
 export * from './engine/tco.js';
 export * from './engine/year-review.js';
 export * from './engine/digest.js';
+export * from './engine/vehicle-names.js';
 export * from './security/crypto.js';
 export * from './security/totp.js';
 export * from './security/identity-provider.js';
