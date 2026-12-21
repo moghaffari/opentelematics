@@ -32,6 +32,7 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
   - **Maintenance Tracker, TCO & Printable PDF Tax Report:** Odometer & calendar service reminders, maintenance log, EV-vs-ICE gas savings / cost-per-km TCO (`MaintenanceView`), and one-click print/PDF tax export (`TaxReportView`).
   - **Expiring "On My Way" Share Links & Year in Review:** Expiring live links that hide the position near your saved places (add your home under Places first; otherwise it is not hidden) (`PublicShareView`), plus annual driving stats & Leaflet canvas heatmap (`YearReviewView`).
   - **Weekly/Monthly Digests & Solar Charging Correlation:** Scheduled/on-demand telemetry digests via Webhook/`ntfy` (`AlertsView`) and per-session `Solar Share %` tracking (`ChargesView`).
+- **AI Assistants over MCP:** Ask Claude, Gemini or a local model (LM Studio, Open WebUI) about your drives, charging, battery and spending through a read-only MCP endpoint (`/api/mcp`). AI answers never contain VINs or IDs, show place names instead of coordinates, and share notes, receipts, locations or exact times only when you switch them on per token (see [docs/MCP.md](./docs/MCP.md)).
 - **Built-In Simulator Demo (`DEMO_MODE=true`):** Try the full multi-brand UI (Tesla Model Y + Volvo EX40) with deterministic drives, charges, and tax reports—no car or API key needed.
 
 ---
@@ -339,6 +340,7 @@ npm test                               # Run all Vitest unit, storage, provider 
 | [docs/PRD.md](./docs/PRD.md) | Full Product Requirements Document, personas, cost model & roadmap |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | Hexagonal ports & adapters, dual-runtime design & sleep-aware state machine |
 | [docs/SECURITY_REVIEW.md](./docs/SECURITY_REVIEW.md) | Security & privacy audit report + production hardening checklist |
+| [docs/MCP.md](./docs/MCP.md) | Connecting AI assistants (Claude, Gemini CLI, LM Studio, Open WebUI) over MCP |
 | [docs/PROVIDER_GUIDE.md](./docs/PROVIDER_GUIDE.md) | Step-by-step contributor guide to add a new car brand in one package |
 | [docs/CLOUDFLARE_DEPLOY.md](./docs/CLOUDFLARE_DEPLOY.md) | Step-by-step Cloudflare Workers Free-Tier deployment & D1 migrations guide |
 
