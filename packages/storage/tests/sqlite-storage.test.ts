@@ -649,3 +649,57 @@ describe('SqliteStorageAdapter with NodeSqliteSqlDriver (:memory:)', () => {
     expect(downsampled).toHaveLength(5);
   });
 });
+
+describe('listDailyRangeEstimates', () => {
+  it('returns one estimate per UTC day from soc >= 20 snapshots', async () => {
+    const driver = new NodeSqliteSqlDriver(':memory:');
+    await runMigrations(driver);
+    const storage = new SqliteStorageAdapter(driver);
+    const day1 = Date.UTC(2026, 10, 2);
+    const day2 = Date.UTC(2026, 10, 3);
+    await storage.upsertVehicle({
+      id: 'veh-1',
+      providerId: 'tesla-fleet',
+      externalId: '1',
+      vin: null,
+      displayName: 'Car',
+      make: 'Tesla',
+      model: 'Model 3',
+      year: 2024,
+      trim: null,
+      color: null,
+      capabilities: ['battery'],
+      onlineState: 'online',
+      state: 'parked',
+      odometerKm: null,
+      nominalBatteryCapacityKwh: 75,
+      lastSeenAt: day1,
+      pollingProfile: 'frugal',
+      pollingEnabled: true,
+      createdAt: day1,
+      updatedAt: day1,
+    });
+    const snap = (id: string, timestamp: number, soc: number, rangeKm: number): CanonicalSnapshot => ({
+      id,
+      vehicleId: 'veh-1',
+      timestamp,
+      source: 'poll',
+      onlineState: 'online',
+      battery: { soc, rangeKm },
+    });
+    await storage.saveSnapshot(snap('a', day1 + 1_000, 80, 400));
+    await storage.saveSnapshot(snap('b', day1 + 60_000, 50, 250));
+    await storage.saveSnapshot(snap('c', day1 + 120_000, 10, 40));
+    await storage.saveSnapshot(snap('d', day2 + 1_000, 60, 294));
+
+    const rows = await storage.listDailyRangeEstimates('veh-1', {
+      from: day1,
+      to: day2 + 86_399_999,
+    });
+    expect(rows).toEqual([
+      { dayStartMs: day1, estimatedFullRangeKm: 500, samples: 2 },
+      { dayStartMs: day2, estimatedFullRangeKm: 490, samples: 1 },
+    ]);
+    driver.close();
+  });
+});

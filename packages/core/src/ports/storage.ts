@@ -42,6 +42,14 @@ export interface StorageAdapter {
   saveSnapshot(snapshot: CanonicalSnapshot): Promise<void>;
   getLatestSnapshot(vehicleId: string): Promise<CanonicalSnapshot | null>;
   listSnapshots(vehicleId: string, query?: DateRangeQuery): Promise<CanonicalSnapshot[]>;
+  /**
+   * One estimated 100% range per UTC day, from snapshots at >= 20% charge with a
+   * positive range: AVG(range_km / soc * 100), rounded to 1 decimal. Oldest day first.
+   */
+  listDailyRangeEstimates(
+    vehicleId: string,
+    query: { from: number; to: number },
+  ): Promise<Array<{ dayStartMs: number; estimatedFullRangeKm: number; samples: number }>>;
   listSnapshotsBetween(
     vehicleId: string,
     fromIso: string | number,

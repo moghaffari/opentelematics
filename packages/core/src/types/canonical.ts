@@ -576,10 +576,14 @@ export interface AppSetting {
   updatedAt: number;
 }
 
+/** `api` tokens use the REST API; `ai` tokens work only on the MCP endpoint (`/api/mcp`). */
+export type PatKind = 'api' | 'ai';
+
 export interface PersonalAccessToken {
   id: string;
   userId: string;
   name: string;
+  kind: PatKind;
   tokenPrefix: string;
   tokenHash: string;
   scopes: string[];

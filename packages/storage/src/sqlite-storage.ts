@@ -396,6 +396,7 @@ function mapApiTokenRow(row: Record<string, unknown>): PersonalAccessToken {
     id: String(row.id),
     userId: String(row.user_id),
     name: String(row.name),
+    kind: row.kind === 'ai' ? 'ai' : 'api',
     tokenPrefix: String(row.token_prefix),
     tokenHash: String(row.token_hash),
     scopes: parseJson<string[]>(row.scopes_json, []),
@@ -555,6 +556,28 @@ export class SqliteStorageAdapter implements StorageAdapter {
     return rows
       .map((row) => safeParseSnapshot(row.payload_json))
       .filter((s): s is CanonicalSnapshot => s !== null);
+  }
+
+  async listDailyRangeEstimates(
+    vehicleId: string,
+    query: { from: number; to: number },
+  ): Promise<Array<{ dayStartMs: number; estimatedFullRangeKm: number; samples: number }>> {
+    const rows = await this.driver.query<{ day: number; estimate: number; samples: number }>(
+      `SELECT CAST(timestamp / 86400000 AS INTEGER) AS day,
+              AVG(range_km * 100.0 / soc) AS estimate,
+              COUNT(*) AS samples
+         FROM snapshots
+        WHERE vehicle_id = ? AND timestamp >= ? AND timestamp <= ?
+          AND soc >= 20 AND range_km > 0
+        GROUP BY day
+        ORDER BY day ASC`,
+      [vehicleId, query.from, query.to],
+    );
+    return rows.map((row) => ({
+      dayStartMs: Number(row.day) * 86_400_000,
+      estimatedFullRangeKm: Math.round(Number(row.estimate) * 10) / 10,
+      samples: Number(row.samples),
+    }));
   }
 
   async listSnapshotsBetween(
@@ -1153,8 +1176,8 @@ export class SqliteStorageAdapter implements StorageAdapter {
     await this.driver.execute(
       `INSERT INTO api_tokens (
         id, user_id, name, token_prefix, token_hash, scopes_json,
-        last_used_at, expires_at, created_at, revoked_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        last_used_at, expires_at, created_at, revoked_at, kind
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         token.id,
         token.userId,
@@ -1166,6 +1189,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
         token.expiresAt ?? null,
         token.createdAt,
         token.revokedAt ?? null,
+        token.kind ?? 'api',
       ],
     );
   }
