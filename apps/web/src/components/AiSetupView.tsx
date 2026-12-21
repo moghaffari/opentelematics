@@ -1,8 +1,13 @@
 import { useState } from 'react';
 import { Bot, Check, Copy } from 'lucide-react';
+import { copyText } from '../utils/clipboard';
 
 /** Config formats checked against each client's docs on 2026-12-21; see docs/MCP.md. */
+const LOCAL_HTTP = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/)/;
+
 function snippets(url: string) {
+  // mcp-remote refuses plain-HTTP servers other than localhost unless told otherwise.
+  const plainHttp = url.startsWith('http:') && !LOCAL_HTTP.test(url);
   return [
     {
       id: 'claude-desktop',
@@ -14,7 +19,14 @@ function snippets(url: string) {
           mcpServers: {
             opentelematics: {
               command: 'npx',
-              args: ['-y', 'mcp-remote', url, '--header', 'Authorization:${OT_AUTH_HEADER}'],
+              args: [
+                '-y',
+                'mcp-remote',
+                url,
+                ...(plainHttp ? ['--allow-http'] : []),
+                '--header',
+                'Authorization:${OT_AUTH_HEADER}',
+              ],
               env: { OT_AUTH_HEADER: 'Bearer ot_pat_PASTE_YOUR_AI_TOKEN' },
             },
           },
@@ -22,19 +34,24 @@ function snippets(url: string) {
         null,
         2,
       ),
-      note: 'There is no space after "Authorization:" on purpose: Claude Desktop on Windows breaks arguments with spaces. The "Bearer " part goes in the env value.',
+      note:
+        'There is no space after "Authorization:" on purpose: Claude Desktop on Windows breaks arguments with spaces. The "Bearer " part goes in the env value.' +
+        (plainHttp
+          ? ' This server uses plain HTTP, so the settings include --allow-http. Use that only on a network you trust.'
+          : ''),
     },
     {
       id: 'claude-code',
       name: 'Claude Code',
       where: 'In a terminal. Set the variable first so the token stays out of your shell history.',
       code: `read -rs OT_AI_TOKEN   # paste the token, then Enter\nclaude mcp add --transport http --scope user opentelematics ${url} \\\n  --header "Authorization: Bearer $OT_AI_TOKEN"`,
-      note: 'Check it with /mcp inside Claude Code.',
+      note: 'Claude Code saves the token in ~/.claude.json; keep that file private. Check the connection with /mcp inside Claude Code.',
     },
     {
       id: 'gemini-cli',
       name: 'Gemini CLI',
-      where: '~/.gemini/settings.json. Gemini CLI reads $OT_AI_TOKEN from your environment.',
+      where:
+        '~/.gemini/settings.json. Gemini CLI reads $OT_AI_TOKEN from your environment; set it without typing the token on the command line: read -rs OT_AI_TOKEN && export OT_AI_TOKEN',
       code: JSON.stringify(
         {
           mcpServers: {
@@ -47,7 +64,7 @@ function snippets(url: string) {
         null,
         2,
       ),
-      note: 'Then run: export OT_AI_TOKEN=ot_pat_… before gemini. Check it with gemini mcp list.',
+      note: 'Set the variable in each new terminal before starting gemini. Check the connection with gemini mcp list.',
     },
     {
       id: 'lm-studio',
@@ -78,20 +95,20 @@ function snippets(url: string) {
 }
 
 function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
   return (
     <button
       type="button"
       onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
+        void copyText(text).then((ok) => {
+          setState(ok ? 'copied' : 'failed');
+          setTimeout(() => setState('idle'), 2500);
         });
       }}
       className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-300 hover:text-violet-200 cursor-pointer"
     >
-      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-      {copied ? 'Copied' : 'Copy'}
+      {state === 'copied' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+      {state === 'copied' ? 'Copied' : state === 'failed' ? 'Select and copy by hand' : 'Copy'}
     </button>
   );
 }

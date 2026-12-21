@@ -82,6 +82,8 @@ The formats were checked against each client's documentation on **2026-12-21**.
 
 Leave no space after `Authorization:`. Claude Desktop on Windows breaks arguments that contain spaces, so `Bearer ` goes in the env value instead. Quit and reopen Claude Desktop afterwards.
 
+`mcp-remote` refuses plain-HTTP servers other than `localhost`. If your server is on `http://` on your home network, add `"--allow-http"` after the URL in `args`. The AI Assistants page does this for you. Only do it on a network you trust.
+
 #### Claude Code
 
 ```sh
@@ -90,11 +92,11 @@ claude mcp add --transport http --scope user opentelematics https://your-server.
   --header "Authorization: Bearer $OT_AI_TOKEN"
 ```
 
-Check the connection with `/mcp`.
+Claude Code saves the token in `~/.claude.json`, so keep that file private. Check the connection with `/mcp`.
 
 #### Gemini CLI
 
-Add this to `~/.gemini/settings.json`, then `export OT_AI_TOKEN=ot_pat_…` before starting `gemini`:
+Add this to `~/.gemini/settings.json`. Gemini CLI reads `$OT_AI_TOKEN` from your environment. To set it without typing the token on the command line (and so into your shell history), run `read -rs OT_AI_TOKEN && export OT_AI_TOKEN` in each new terminal before starting `gemini`:
 
 ```json
 {
@@ -151,7 +153,7 @@ How inputs and answers work:
 
 ## Limits and audit
 
-- **Rate limits:** each AI token may make 30 tool calls a minute and 1,000 a day. Change both on the AI Assistants card. Over the limit, the assistant is told when to try again.
+- **Rate limits:** each AI token may make 30 tool calls a minute and 1,000 a day. Change both under **Data & Security → AI Assistants (MCP)**. Over the limit, the assistant is told when to try again.
 - **Audit log:** every tool call is recorded under **Data & Security → Security Audit Log**, with the token name, tool, car and dates, but never the answer.
 - **Revoking:** revoke a token in the token list to cut its access at once. Turning the MCP endpoint off stops every AI token.
 
@@ -159,9 +161,9 @@ How inputs and answers work:
 
 - **Endpoint:** `POST /api/mcp`, stateless Streamable HTTP with JSON responses.
   - Supported protocol versions: 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05 and 2024-10-07.
-  - `GET` returns 405.
+  - With an AI token, any method other than `POST` returns 405.
   - Batches aren't supported, and the body may be at most 64 KB.
 - **Browser access:** requests from a web page on another site are refused. There's no CORS support.
   - Desktop apps, `mcp-remote` and CLIs don't need CORS.
-  - For a browser-based client on your own domain, set `PUBLIC_BASE_URL`.
+  - Behind a reverse proxy, set `PUBLIC_BASE_URL` to the address you open OpenTelematics at. Pages on any other origin are refused.
 - **Dependencies:** the MCP SDK isn't a runtime dependency. On Cloudflare the endpoint adds about 50 KiB to the worker.

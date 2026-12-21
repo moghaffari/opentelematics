@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { AlertTriangle, Bot, Check, Copy, Plus } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import type { McpConfig, PersonalAccessTokenMeta } from '../types';
+import { copyText } from '../utils/clipboard';
 
 export const AI_BASIC_SCOPES: { scope: string; label: string }[] = [
   { scope: 'read:vehicles', label: 'Cars and live status' },
@@ -54,7 +55,7 @@ export function AiAssistantsCard({
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [rawToken, setRawToken] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   useEffect(() => {
     api
@@ -132,9 +133,8 @@ export function AiAssistantsCard({
 
   async function copy() {
     if (!rawToken) return;
-    await navigator.clipboard.writeText(rawToken);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    setCopyState((await copyText(rawToken)) ? 'copied' : 'failed');
+    setTimeout(() => setCopyState('idle'), 2500);
   }
 
   const hasBasic = AI_BASIC_SCOPES.some((s) => scopes.has(s.scope));
@@ -328,8 +328,12 @@ export function AiAssistantsCard({
               onClick={() => void copy()}
               className="inline-flex items-center gap-1 text-xs font-semibold text-violet-200 cursor-pointer"
             >
-              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Copied' : 'Copy token'}
+              {copyState === 'copied' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copyState === 'copied'
+                ? 'Copied'
+                : copyState === 'failed'
+                  ? 'Select and copy by hand'
+                  : 'Copy token'}
             </button>
           </div>
           <code className="block text-xs font-mono bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-violet-100 break-all select-all">
