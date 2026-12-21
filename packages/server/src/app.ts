@@ -125,7 +125,9 @@ import {
   MAX_MESSAGE_BYTES,
   SUPPORTED_PROTOCOL_VERSIONS,
   handleMcpMessage,
+  errorBody,
   isToolCall,
+  requestId,
   type McpReadPort,
 } from '@opentelematics/mcp';
 import {
@@ -213,6 +215,31 @@ const MCP_SERVER_VERSION = '0.1.0';
 // Valid 100k-iteration PBKDF2-SHA256 dummy hash to equalize login timing for unknown emails ([MED-08])
 const DUMMY_PBKDF2_HASH =
   'pbkdf2_sha256$100000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
+/** Reads a request body as text, or null once it passes `maxBytes` (without reading on). */
+async function readBodyWithin(req: Request, maxBytes: number): Promise<string | null> {
+  if (!req.body) return '';
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
 
 function isPatBlockedPath(path: string): boolean {
   return (
@@ -4049,13 +4076,14 @@ function validateOnboardingRedirectUri(
         return c.json({ error: 'FORBIDDEN_ORIGIN', message: 'Origin not allowed' }, 403);
       }
     }
-    if (Number(c.req.header('content-length') ?? 0) > MAX_MESSAGE_BYTES) {
-      return c.json(
-        { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request is larger than 64 KB' } },
-        400,
-      );
-    }
-    const raw = await c.req.text();
+    const tooLarge = () =>
+      c.body(errorBody(null, -32600, 'Request is larger than 64 KB'), 400, {
+        'Content-Type': 'application/json',
+      });
+    if (Number(c.req.header('content-length') ?? 0) > MAX_MESSAGE_BYTES) return tooLarge();
+    // Bodies without Content-Length are counted as they arrive, never read past the cap.
+    const raw = await readBodyWithin(c.req.raw, MAX_MESSAGE_BYTES);
+    if (raw === null) return tooLarge();
     await ensureDemoSeeded();
 
     const patId = c.get('patId') ?? '';
@@ -4071,8 +4099,17 @@ function validateOnboardingRedirectUri(
         ? await deps.storage.consumeRateLimit(`mcp:day:${patId}`, config.perDay, 86_400_000, now)
         : perMinute;
       if (!limited.allowed) {
-        c.header('Retry-After', String(Math.max(1, limited.retryAfterSec)));
-        return c.json({ error: 'RATE_LIMITED', message: 'Too many tool calls; try again later' }, 429);
+        const retryAfter = Math.max(1, limited.retryAfterSec);
+        // A JSON-RPC body, so the AI reads why and when to try again.
+        return c.body(
+          errorBody(
+            requestId(raw),
+            -32000,
+            `Rate limit reached for this AI token; try again in ${retryAfter} s`,
+          ),
+          429,
+          { 'Content-Type': 'application/json', 'Retry-After': String(retryAfter) },
+        );
       }
     }
 

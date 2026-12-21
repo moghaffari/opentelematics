@@ -98,9 +98,12 @@ describe('POST /api/mcp', () => {
     for (let i = 0; i < 3; i++) expect((await rpc('tools/list')).status).toBe(200);
     expect((await rpc('tools/call', { name: 'list_cars' })).status).toBe(200);
     expect((await rpc('tools/call', { name: 'list_cars' })).status).toBe(200);
-    const limited = await rpc('tools/call', { name: 'list_cars' });
+    const limited = await rpc('tools/call', { name: 'list_cars' }, 7);
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
+    const body = (await limited.json()) as { jsonrpc: string; id: number; error: { code: number; message: string } };
+    expect(body).toMatchObject({ jsonrpc: '2.0', id: 7, error: { code: -32000 } });
+    expect(body.error.message).toMatch(/rate limit/i);
   });
 
   it('audits tool calls without the answer text', async () => {
@@ -157,6 +160,28 @@ describe('POST /api/mcp', () => {
       expect(res.status).toBe(400);
       expect(((await res.json()) as { error: { code: number } }).error.code).toBeLessThan(-32000);
     }
+  });
+
+  it('stops reading a streamed body without Content-Length at 64 KB', async () => {
+    const { app, ai } = await harness();
+    let pulled = 0;
+    const chunk = new TextEncoder().encode('x'.repeat(16_384));
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 64) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    const res = await app.request('/api/mcp', {
+      method: 'POST',
+      headers: ai,
+      body,
+      duplex: 'half',
+    } as RequestInit);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: number } }).error.code).toBe(-32600);
+    expect(pulled).toBeLessThan(10);
   });
 
   it('refuses browser sessions and explains other methods for AI tokens', async () => {

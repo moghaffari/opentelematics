@@ -94,6 +94,18 @@ export function isToolCall(raw: string): boolean {
   return parsed.ok && parsed.message.method === 'tools/call' && 'id' in parsed.message;
 }
 
+/** The request's id, or null when the message has none or is not valid. */
+export function requestId(raw: string): string | number | null {
+  const parsed = parse(raw);
+  const id = parsed.ok ? parsed.message.id : undefined;
+  return typeof id === 'string' || typeof id === 'number' ? id : null;
+}
+
+/** A JSON-RPC error body for a request refused before it ran, such as by a rate limit. */
+export function errorBody(id: string | number | null, code: number, message: string): string {
+  return JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } });
+}
+
 const auditValue = (v: unknown): string | undefined =>
   typeof v === 'string' ? (cleanText(v)?.slice(0, 80) ?? undefined) : undefined;
 
