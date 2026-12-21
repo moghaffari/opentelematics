@@ -1,6 +1,14 @@
 /** 17 characters without I, O and Q. The letter requirement spares numeric vehicle ids. */
 const VIN_PATTERN = /(?<![A-Za-z0-9])(?=[0-9]*[A-Z])[A-HJ-NPR-Z0-9]{17}(?![A-Za-z0-9])/g;
 
+/** True when the text holds something shaped like a VIN. */
+export function containsVin(text: string): boolean {
+  VIN_PATTERN.lastIndex = 0;
+  const found = VIN_PATTERN.test(text);
+  VIN_PATTERN.lastIndex = 0;
+  return found;
+}
+
 export function redactVins(text: string): string {
   return text.replace(VIN_PATTERN, '[VIN]');
 }

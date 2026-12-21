@@ -409,6 +409,13 @@ export const MIGRATIONS: readonly Migration[] = [
     id: '0007_mcp_tokens',
     statements: [`ALTER TABLE api_tokens ADD COLUMN kind TEXT NOT NULL DEFAULT 'api'`],
   },
+  {
+    id: '0008_geofence_ai',
+    statements: [
+      `ALTER TABLE geofences ADD COLUMN ai_name TEXT`,
+      `ALTER TABLE geofences ADD COLUMN hidden_from_ai INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
 ];
 
 /**

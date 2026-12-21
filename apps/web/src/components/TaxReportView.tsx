@@ -73,6 +73,8 @@ export function TaxReportView({ vehicle }: TaxReportViewProps) {
     : 0;
   const businessPct = totalDist > 0 && report ? (report.summary.businessDistanceKm / totalDist) * 100 : 0;
   const privatePct = totalDist > 0 && report ? (report.summary.privateDistanceKm / totalDist) * 100 : 0;
+  const currencyTotals = report?.chargingCostByCurrency ?? [];
+  const mixedCurrencies = currencyTotals.length > 1;
 
   return (
     <div className="space-y-5">
@@ -144,11 +146,17 @@ export function TaxReportView({ vehicle }: TaxReportViewProps) {
               icon={Calculator}
               label="Weighted Avg Cost"
               value={
-                report.weightedCostPerKwh != null
-                  ? `${formatCurrency(report.weightedCostPerKwh, report.currency, 3)}/kWh`
-                  : 'Unpriced'
+                mixedCurrencies
+                  ? 'Mixed currencies'
+                  : report.weightedCostPerKwh != null
+                    ? `${formatCurrency(report.weightedCostPerKwh, report.currency, 3)}/kWh`
+                    : 'Unpriced'
               }
-              sub={`Total charged: ${formatCurrency(report.totalChargingCost, report.currency)}`}
+              sub={`Total charged: ${
+                mixedCurrencies
+                  ? currencyTotals.map((t) => formatCurrency(t.cost, t.currency)).join(' · ')
+                  : formatCurrency(report.totalChargingCost, report.currency)
+              }`}
             />
             <div className="bg-gradient-to-br from-emerald-500/15 to-zinc-900 border border-emerald-500/35 rounded-2xl p-4 space-y-1.5">
               <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-300">
@@ -156,7 +164,11 @@ export function TaxReportView({ vehicle }: TaxReportViewProps) {
                 <span>Actual Tax-Relevant Cost</span>
               </div>
               <div className="text-2xl font-bold text-emerald-400 tracking-tight">
-                {formatCurrency(report.summary.businessActualCost, report.currency)}
+                {mixedCurrencies && report.summary.businessActualCostByCurrency
+                  ? report.summary.businessActualCostByCurrency
+                      .map((t) => formatCurrency(t.cost, t.currency))
+                      .join(' · ')
+                  : formatCurrency(report.summary.businessActualCost, report.currency)}
               </div>
               <div className="text-[11px] text-zinc-400">Deductible / reimbursable energy</div>
             </div>
@@ -204,7 +216,9 @@ export function TaxReportView({ vehicle }: TaxReportViewProps) {
               <h2 className="text-sm font-semibold text-zinc-100">
                 Business Trips Cost Breakdown ({report.businessTrips.length})
               </h2>
-              <span className="text-xs text-zinc-500">Currency: {report.currency}</span>
+              <span className="text-xs text-zinc-500">
+                Currency: {mixedCurrencies ? currencyTotals.map((t) => t.currency).join(', ') : report.currency}
+              </span>
             </div>
 
             {report.businessTrips.length === 0 ? (
@@ -241,7 +255,7 @@ export function TaxReportView({ vehicle }: TaxReportViewProps) {
                         </td>
                         <td className="py-3 px-4 text-right font-mono text-zinc-300 whitespace-nowrap">
                           {trip.matchedCostPerKwh != null
-                            ? `${formatCurrency(trip.matchedCostPerKwh, report.currency, 3)}/kWh`
+                            ? `${formatCurrency(trip.matchedCostPerKwh, trip.currency ?? report.currency, 3)}/kWh`
                             : '—'}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
@@ -249,7 +263,7 @@ export function TaxReportView({ vehicle }: TaxReportViewProps) {
                         </td>
                         <td className="py-3 px-4 text-right font-semibold text-emerald-400 whitespace-nowrap">
                           {trip.actualEnergyCost != null
-                            ? formatCurrency(trip.actualEnergyCost, report.currency)
+                            ? formatCurrency(trip.actualEnergyCost, trip.currency ?? report.currency)
                             : '—'}
                         </td>
                         <td className="py-3 px-4 font-mono text-zinc-400 whitespace-nowrap">

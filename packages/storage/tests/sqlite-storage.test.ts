@@ -49,6 +49,15 @@ describe('SqliteStorageAdapter with NodeSqliteSqlDriver (:memory:)', () => {
     extensions: { teslaVehicleId: 99999 },
   });
 
+  it('stores a place name for AI and a hide-from-AI switch on geofences', async () => {
+    const base = { latitude: 1, longitude: 2, radiusM: 50, createdAt: 1, updatedAt: 1 };
+    await storage.upsertGeofence({ ...base, id: 'g1', name: 'Home', aiName: 'Home base', hiddenFromAi: true });
+    await storage.upsertGeofence({ ...base, id: 'g2', name: 'Work' });
+    const [home, work] = await storage.listGeofences();
+    expect(home).toMatchObject({ aiName: 'Home base', hiddenFromAi: true });
+    expect(work).toMatchObject({ aiName: null, hiddenFromAi: false });
+  });
+
   it('runs migrations idempotently', async () => {
     const secondRun = await runMigrations(driver);
     expect(secondRun).toEqual([]);

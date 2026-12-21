@@ -1,5 +1,15 @@
 import type { ChargeSession, Drive } from '@opentelematics/core';
-import type { TaxReport, TaxReportBusinessTrip, TripCostBasis } from './types.js';
+import type {
+  TaxReport,
+  TaxReportBusinessTrip,
+  TaxReportCurrencyTotal,
+  TripCostBasis,
+} from './types.js';
+
+/** Currency code of a charge, upper case; 'USD' when it has none, as before. */
+function currencyOf(c: ChargeSession): string {
+  return c.currency?.trim().toUpperCase() || 'USD';
+}
 
 function round4(value: number): number {
   return Math.round(value * 10_000) / 10_000;
@@ -47,16 +57,36 @@ export function computeTaxReport(
     }
   }
 
+  const byCurrency = new Map<string, { kwh: number; cost: number }>();
   for (const c of pricedCharges) {
     totalChargedKwh += c.energyAddedKwh;
     totalChargingCost += c.cost ?? 0;
-    if (c.currency) {
-      currency = c.currency;
+    if (c.currency?.trim()) {
+      currency = currencyOf(c);
     }
+    const key = currencyOf(c);
+    const total = byCurrency.get(key) ?? { kwh: 0, cost: 0 };
+    total.kwh += c.energyAddedKwh;
+    total.cost += c.cost ?? 0;
+    byCurrency.set(key, total);
   }
+  const chargingCostByCurrency: TaxReportCurrencyTotal[] = [...byCurrency.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([code, total]) => ({
+      currency: code,
+      chargedKwh: round3(total.kwh),
+      cost: round2(total.cost),
+    }));
 
   const weightedCostPerKwh =
     totalChargedKwh > 0 ? round4(totalChargingCost / totalChargedKwh) : null;
+  // Fallback price for a trip before any priced charge: the weighted average in the
+  // currency of the first priced charge, so currencies are never mixed.
+  const fallbackCurrency = pricedCharges[0] ? currencyOf(pricedCharges[0]) : null;
+  const fallbackTotal = fallbackCurrency ? byCurrency.get(fallbackCurrency) : undefined;
+  const fallbackCostPerKwh =
+    fallbackTotal && fallbackTotal.kwh > 0 ? round4(fallbackTotal.cost / fallbackTotal.kwh) : null;
+  const businessCostByCurrency = new Map<string, number>();
 
   let businessDistanceKm = 0;
   let businessEnergyKwh = 0;
@@ -100,17 +130,20 @@ export function computeTaxReport(
     let costBasis: TripCostBasis = 'unpriced';
     let linkedChargeId: string | undefined;
     let linkedInvoiceNumber: string | undefined;
+    let tripCurrency: string | null = null;
 
     if (precedingCharge && precedingCharge.cost != null && precedingCharge.energyAddedKwh > 0) {
       matchedCostPerKwh = round4(precedingCharge.cost / precedingCharge.energyAddedKwh);
       costBasis = 'preceding_charge';
+      tripCurrency = currencyOf(precedingCharge);
       linkedChargeId = precedingCharge.id;
       if (precedingCharge.invoiceNumber) {
         linkedInvoiceNumber = precedingCharge.invoiceNumber;
       }
-    } else if (weightedCostPerKwh !== null) {
-      matchedCostPerKwh = weightedCostPerKwh;
+    } else if (fallbackCostPerKwh !== null) {
+      matchedCostPerKwh = fallbackCostPerKwh;
       costBasis = 'weighted_average';
+      tripCurrency = fallbackCurrency;
     }
 
     const actualEnergyCost =
@@ -118,6 +151,12 @@ export function computeTaxReport(
 
     if (actualEnergyCost !== null) {
       businessActualCost += actualEnergyCost;
+      if (tripCurrency) {
+        businessCostByCurrency.set(
+          tripCurrency,
+          (businessCostByCurrency.get(tripCurrency) ?? 0) + actualEnergyCost,
+        );
+      }
     }
 
     const trip: TaxReportBusinessTrip = {
@@ -130,6 +169,7 @@ export function computeTaxReport(
       matchedCostPerKwh,
       costBasis,
       actualEnergyCost,
+      currency: tripCurrency,
       notes: drive.notes ?? null,
     };
     if (linkedChargeId) {
@@ -148,11 +188,15 @@ export function computeTaxReport(
     weightedCostPerKwh,
     totalChargedKwh: round3(totalChargedKwh),
     totalChargingCost: round2(totalChargingCost),
+    chargingCostByCurrency,
     receiptCount,
     summary: {
       businessDistanceKm: round3(businessDistanceKm),
       businessEnergyKwh: round3(businessEnergyKwh),
       businessActualCost: round2(businessActualCost),
+      businessActualCostByCurrency: [...businessCostByCurrency.entries()]
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([code, cost]) => ({ currency: code, cost: round2(cost) })),
       businessDriveCount,
       privateDistanceKm: round3(privateDistanceKm),
       untaggedDistanceKm: round3(untaggedDistanceKm),

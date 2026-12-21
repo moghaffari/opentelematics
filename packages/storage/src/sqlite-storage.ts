@@ -277,6 +277,8 @@ function mapGeofenceRow(row: Record<string, unknown>): Geofence {
     longitude: Number(row.longitude),
     radiusM: Number(row.radius_m),
     tariffId: (row.tariff_id as string | null) ?? null,
+    aiName: (row.ai_name as string | null) ?? null,
+    hiddenFromAi: Number(row.hidden_from_ai ?? 0) === 1,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -1612,16 +1614,29 @@ export class SqliteStorageAdapter implements StorageAdapter {
 
   async upsertGeofence(g: Geofence): Promise<void> {
     await this.driver.execute(
-      `INSERT INTO geofences (id, name, latitude, longitude, radius_m, tariff_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO geofences (id, name, latitude, longitude, radius_m, tariff_id, ai_name, hidden_from_ai, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          latitude = excluded.latitude,
          longitude = excluded.longitude,
          radius_m = excluded.radius_m,
          tariff_id = excluded.tariff_id,
+         ai_name = excluded.ai_name,
+         hidden_from_ai = excluded.hidden_from_ai,
          updated_at = excluded.updated_at`,
-      [g.id, g.name, g.latitude, g.longitude, g.radiusM, g.tariffId ?? null, g.createdAt, g.updatedAt],
+      [
+        g.id,
+        g.name,
+        g.latitude,
+        g.longitude,
+        g.radiusM,
+        g.tariffId ?? null,
+        g.aiName ?? null,
+        g.hiddenFromAi ? 1 : 0,
+        g.createdAt,
+        g.updatedAt,
+      ],
     );
   }
 

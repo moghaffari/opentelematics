@@ -157,7 +157,7 @@ export function formatTaxReportCsv(report: TaxReport): string {
     t.matchedCostPerKwh,
     t.costBasis,
     t.actualEnergyCost,
-    report.currency,
+    t.currency ?? report.currency,
     t.linkedChargeId ?? '',
     t.linkedInvoiceNumber ?? '',
     t.notes,
