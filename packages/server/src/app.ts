@@ -3354,9 +3354,25 @@ function validateOnboardingRedirectUri(
       radiusM?: number;
       tariffId?: string | null;
       category?: string;
+      aiName?: unknown;
+      hiddenFromAi?: unknown;
     } | null;
 
     const name = body?.name?.trim();
+    if (
+      (body?.aiName !== undefined &&
+        body.aiName !== null &&
+        (typeof body.aiName !== 'string' || body.aiName.trim().length > 80)) ||
+      (body?.hiddenFromAi !== undefined && typeof body.hiddenFromAi !== 'boolean')
+    ) {
+      return c.json(
+        {
+          error: 'INVALID_GEOFENCE',
+          message: 'aiName must be text of at most 80 characters, and hiddenFromAi true or false',
+        },
+        400,
+      );
+    }
     if (
       !name ||
       typeof body?.latitude !== 'number' ||
@@ -3377,14 +3393,26 @@ function validateOnboardingRedirectUri(
     }
 
     const now = nowFn();
+    const id = body.id?.trim() || crypto.randomUUID();
+    // Edits that leave the AI fields out keep them, so an edit never un-hides a place.
+    const existing = body.id?.trim()
+      ? (await deps.storage.listGeofences()).find((g) => g.id === id)
+      : undefined;
+    const aiName =
+      body.aiName === undefined
+        ? (existing?.aiName ?? null)
+        : (typeof body.aiName === 'string' && body.aiName.trim()) || null;
     const geofence: Geofence = {
-      id: body.id?.trim() || crypto.randomUUID(),
+      id,
       name,
       latitude: body.latitude,
       longitude: body.longitude,
       radiusM: body.radiusM,
       tariffId: body.tariffId ?? null,
-      createdAt: now,
+      aiName,
+      hiddenFromAi:
+        typeof body.hiddenFromAi === 'boolean' ? body.hiddenFromAi : (existing?.hiddenFromAi ?? false),
+      createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
 

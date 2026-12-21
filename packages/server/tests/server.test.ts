@@ -2199,3 +2199,51 @@ describe('tax report', () => {
     expect(csvLine).toContain(',CHF,');
   });
 });
+
+describe('places for AI', () => {
+  async function owner() {
+    const { app } = await createTestHarness({ demoMode: true });
+    const loginRes = await app.request('/api/auth/demo-login', { method: 'POST' });
+    const { token } = (await loginRes.json()) as { token: string };
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const save = (body: Record<string, unknown>) =>
+      app.request('/api/geofences', { method: 'POST', headers, body: JSON.stringify(body) });
+    const list = async () =>
+      ((await (await app.request('/api/geofences', { headers })).json()) as {
+        geofences: Array<{ id: string; aiName: string | null; hiddenFromAi: boolean }>;
+      }).geofences;
+    return { save, list };
+  }
+  const place = { name: 'Home – Musterstr. 5', latitude: 52.52, longitude: 13.405, radiusM: 100 };
+
+  it('saves aiName and hiddenFromAi on a place', async () => {
+    const { save, list } = await owner();
+    const res = await save({ ...place, id: 'g-home', aiName: '  House  ', hiddenFromAi: true });
+    expect(res.status).toBe(201);
+    expect((await list()).find((g) => g.id === 'g-home')).toMatchObject({
+      aiName: 'House',
+      hiddenFromAi: true,
+    });
+  });
+
+  it('keeps the AI settings when a place is edited without them', async () => {
+    const { save, list } = await owner();
+    await save({ ...place, id: 'g-home', aiName: 'House', hiddenFromAi: true });
+    await save({ ...place, id: 'g-home', name: 'Home', radiusM: 150 });
+    expect((await list()).find((g) => g.id === 'g-home')).toMatchObject({
+      aiName: 'House',
+      hiddenFromAi: true,
+    });
+    await save({ ...place, id: 'g-home', aiName: '', hiddenFromAi: false });
+    expect((await list()).find((g) => g.id === 'g-home')).toMatchObject({
+      aiName: null,
+      hiddenFromAi: false,
+    });
+  });
+
+  it('refuses an AI name over 80 characters or a non-boolean hide switch', async () => {
+    const { save } = await owner();
+    expect((await save({ ...place, aiName: 'x'.repeat(81) })).status).toBe(400);
+    expect((await save({ ...place, hiddenFromAi: 'yes' })).status).toBe(400);
+  });
+});

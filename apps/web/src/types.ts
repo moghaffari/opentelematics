@@ -518,6 +518,10 @@ export interface Geofence {
   longitude: number;
   radiusM: number;
   tariffId?: string | null;
+  /** Name shown to AI assistants instead of `name`. */
+  aiName?: string | null;
+  /** AI answers say "unnamed place" here. */
+  hiddenFromAi?: boolean;
   createdAt: number;
   updatedAt: number;
 }

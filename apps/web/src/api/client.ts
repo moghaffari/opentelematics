@@ -407,6 +407,8 @@ export const api = {
     longitude: number;
     radiusM: number;
     tariffId?: string | null;
+    aiName?: string | null;
+    hiddenFromAi?: boolean;
   }) =>
     request<{ geofence: Geofence }>('/api/geofences', {
       method: 'POST',
