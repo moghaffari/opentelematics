@@ -9,10 +9,14 @@ import { LeafletMap } from './LeafletMap';
 /** How a place appears in AI answers: its own AI name, or hidden as "unnamed place". */
 function PlaceAiControls({ place, onSaved }: { place: Geofence; onSaved: (g: Geofence) => void }) {
   const [aiName, setAiName] = useState(place.aiName ?? '');
+  const [hidden, setHidden] = useState(place.hiddenFromAi === true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function save(next: { aiName?: string; hiddenFromAi?: boolean }) {
+    const wasHidden = hidden;
+    // Show the switch at once; put it back if the save fails.
+    if (next.hiddenFromAi !== undefined) setHidden(next.hiddenFromAi);
     setBusy(true);
     setError(null);
     try {
@@ -24,17 +28,17 @@ function PlaceAiControls({ place, onSaved }: { place: Geofence; onSaved: (g: Geo
         radiusM: place.radiusM,
         tariffId: place.tariffId ?? null,
         aiName: next.aiName ?? aiName,
-        hiddenFromAi: next.hiddenFromAi ?? place.hiddenFromAi ?? false,
+        hiddenFromAi: next.hiddenFromAi ?? hidden,
       });
       onSaved(geofence);
     } catch (err) {
+      setHidden(wasHidden);
       setError(err instanceof ApiError ? err.message : 'Could not save');
     } finally {
       setBusy(false);
     }
   }
 
-  const hidden = place.hiddenFromAi === true;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
       <Bot className="w-3.5 h-3.5 text-violet-400" aria-hidden />

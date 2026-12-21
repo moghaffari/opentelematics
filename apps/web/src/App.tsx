@@ -17,6 +17,7 @@ import { MaintenanceView } from './components/MaintenanceView';
 import { PlacesView } from './components/PlacesView';
 import { PublicShareView } from './components/PublicShareView';
 import { SettingsView } from './components/SettingsView';
+import { AiSetupView } from './components/AiSetupView';
 import { Sidebar } from './components/Sidebar';
 import { TaxReportView } from './components/TaxReportView';
 import { TeslaOnboardingView } from './components/TeslaOnboardingView';
@@ -398,8 +399,13 @@ export function App() {
             onVehiclesSynced={loadVehicles}
           />
         )}
+        {activeTab === 'ai-setup' && <AiSetupView onOpenSettings={() => setActiveTab('settings')} />}
         {activeTab === 'settings' && (
-          <SettingsView vehicles={vehicles} selectedVehicleId={selectedVehicle?.id ?? null} />
+          <SettingsView
+            vehicles={vehicles}
+            selectedVehicleId={selectedVehicle?.id ?? null}
+            onOpenAiSetup={() => setActiveTab('ai-setup')}
+          />
         )}
       </main>
     </div>
