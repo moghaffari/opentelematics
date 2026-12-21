@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import {
+  formatLocalTime,
+  isValidTimeZone,
+  localDate,
+  localDayStartMs,
+  partOfDay,
+} from '../src/time/zoned.js';
+
+describe('zoned time helpers', () => {
+  it('finds local midnight', () => {
+    expect(localDayStartMs('2026-10-25', 'Europe/Berlin')).toBe(Date.UTC(2026, 9, 24, 22));
+    expect(localDayStartMs('2026-07-01', 'UTC')).toBe(Date.UTC(2026, 6, 1));
+  });
+
+  it('finds local midnight after a daylight-saving change', () => {
+    expect(localDayStartMs('2026-10-26', 'Europe/Berlin')).toBe(Date.UTC(2026, 9, 25, 23));
+    expect(localDayStartMs('2026-03-30', 'America/New_York')).toBe(Date.UTC(2026, 2, 30, 4));
+    // Santiago skips midnight on 2026-09-06 (00:00 becomes 01:00): the day starts at 01:00 local.
+    expect(localDayStartMs('2026-09-06', 'America/Santiago')).toBe(Date.UTC(2026, 8, 6, 4));
+  });
+
+  it('formats local times with the offset', () => {
+    expect(formatLocalTime(Date.UTC(2026, 10, 3, 17, 42), 'Europe/Berlin')).toBe('2026-11-03T18:42+01:00');
+    expect(formatLocalTime(Date.UTC(2026, 6, 1, 3, 5), 'America/Los_Angeles')).toBe('2026-06-30T20:05-07:00');
+    expect(formatLocalTime(Date.UTC(2026, 0, 1, 0, 0), 'Asia/Kolkata')).toBe('2026-01-01T05:30+05:30');
+    expect(formatLocalTime(Date.UTC(2026, 0, 1, 0, 0), 'UTC')).toBe('2026-01-01T00:00+00:00');
+  });
+
+  it('gives the local date', () => {
+    expect(localDate(Date.UTC(2026, 9, 24, 22, 30), 'Europe/Berlin')).toBe('2026-10-25');
+    expect(localDate(Date.UTC(2026, 9, 24, 22, 30), 'UTC')).toBe('2026-10-24');
+  });
+
+  it('names the part of the day at the boundaries', () => {
+    // Berlin is UTC+1 in November.
+    expect(partOfDay(Date.UTC(2026, 10, 3, 3, 59), 'Europe/Berlin')).toBe('night');
+    expect(partOfDay(Date.UTC(2026, 10, 3, 4, 0), 'Europe/Berlin')).toBe('morning');
+    expect(partOfDay(Date.UTC(2026, 10, 3, 11, 0), 'Europe/Berlin')).toBe('afternoon');
+    expect(partOfDay(Date.UTC(2026, 10, 3, 16, 0), 'Europe/Berlin')).toBe('evening');
+    expect(partOfDay(Date.UTC(2026, 10, 3, 21, 0), 'Europe/Berlin')).toBe('night');
+  });
+
+  it('checks time zone names', () => {
+    expect(isValidTimeZone('Mars/Base')).toBe(false);
+    expect(isValidTimeZone('')).toBe(false);
+    expect(isValidTimeZone('Europe/Berlin')).toBe(true);
+    expect(isValidTimeZone('UTC')).toBe(true);
+  });
+});
