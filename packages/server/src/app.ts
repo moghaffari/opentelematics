@@ -169,7 +169,8 @@ const DATA_URI_RECEIPT_RE =
 const TESLA_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_PAT_TTL_DAYS = 365;
 const PAT_TOUCH_THROTTLE_MS = 60_000;
-const VALID_PAT_SCOPES: readonly string[] = [
+/** Scopes an `api` token may hold; also what it gets when created without a scope list. */
+export const DEFAULT_PAT_SCOPES: readonly string[] = [
   'read:vehicles',
   'read:drives',
   'read:charges',
@@ -178,7 +179,25 @@ const VALID_PAT_SCOPES: readonly string[] = [
   'read:alerts',
   'read:stream',
 ];
-const VALID_PAT_SCOPE_SET = new Set(VALID_PAT_SCOPES);
+const VALID_PAT_SCOPE_SET = new Set(DEFAULT_PAT_SCOPES);
+/** Basic scopes an `ai` (MCP-only) token may hold. */
+export const AI_BASE_SCOPES: readonly string[] = [
+  'read:vehicles',
+  'read:drives',
+  'read:charges',
+  'read:health',
+  'read:tax',
+];
+/** Sharing switches for `ai` tokens. Never granted by default. */
+export const AI_SHARING_SCOPES: readonly string[] = [
+  'read:location',
+  'read:notes',
+  'read:receipts',
+  'share:times',
+];
+const AI_SCOPE_SET = new Set([...AI_BASE_SCOPES, ...AI_SHARING_SCOPES]);
+const AI_TOKEN_DEFAULT_TTL_DAYS = 90;
+const MCP_PATH = '/api/mcp';
 // Valid 100k-iteration PBKDF2-SHA256 dummy hash to equalize login timing for unknown emails ([MED-08])
 const DUMMY_PBKDF2_HASH =
   'pbkdf2_sha256$100000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -673,8 +692,32 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
         );
       }
 
+      // AI tokens work only on the MCP endpoint; API tokens never do. This keeps an AI
+      // token's sharing switches from being bypassed through the REST API.
+      const patKind = pat.kind === 'ai' ? 'ai' : 'api';
+      const isMcpPath = path === MCP_PATH;
+      if (patKind === 'ai' ? !isMcpPath : isMcpPath) {
+        return c.json(
+          {
+            error: 'PAT_WRONG_KIND',
+            message:
+              patKind === 'ai'
+                ? 'AI assistant tokens can only be used on the MCP endpoint'
+                : 'API tokens cannot be used on the MCP endpoint; create an AI assistant token',
+          },
+          403,
+        );
+      }
+
       const isRealtimeTicketMint = method === 'POST' && path === '/api/realtime/ticket';
-      if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && !isRealtimeTicketMint) {
+      const isMcpCall = patKind === 'ai' && method === 'POST';
+      if (
+        method !== 'GET' &&
+        method !== 'HEAD' &&
+        method !== 'OPTIONS' &&
+        !isRealtimeTicketMint &&
+        !isMcpCall
+      ) {
         return c.json(
           {
             error: 'PAT_READ_ONLY',
@@ -706,6 +749,9 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       c.set('isPat', true);
       c.set('authType', 'pat');
       c.set('patScopes', pat.scopes);
+      c.set('patId', pat.id);
+      c.set('patName', pat.name);
+      c.set('patKind', patKind);
 
       await next();
       return;
@@ -3765,6 +3811,7 @@ function validateOnboardingRedirectUri(
       userId: t.userId,
       name: t.name,
       tokenPrefix: t.tokenPrefix,
+      kind: t.kind,
       scopes: t.scopes,
       lastUsedAt: t.lastUsedAt,
       expiresAt: t.expiresAt,
@@ -3784,6 +3831,7 @@ function validateOnboardingRedirectUri(
       name?: string;
       scopes?: string[];
       expiresInDays?: number | null;
+      kind?: unknown;
     } | null;
 
     const name = body?.name?.trim();
@@ -3791,8 +3839,14 @@ function validateOnboardingRedirectUri(
       return c.json({ error: 'INVALID_TOKEN_NAME', message: 'Token name is required' }, 400);
     }
 
+    if (body?.kind !== undefined && body.kind !== 'api' && body.kind !== 'ai') {
+      return c.json({ error: 'INVALID_TOKEN_KIND', message: 'kind must be "api" or "ai"' }, 400);
+    }
+    const kind: 'api' | 'ai' = body?.kind === 'ai' ? 'ai' : 'api';
+
     const now = nowFn();
-    let expiresAt: number | null = null;
+    let expiresAt: number | null =
+      kind === 'ai' ? now + AI_TOKEN_DEFAULT_TTL_DAYS * 86_400_000 : null;
     if (body?.expiresInDays !== undefined && body.expiresInDays !== null) {
       if (
         typeof body.expiresInDays !== 'number' ||
@@ -3811,25 +3865,31 @@ function validateOnboardingRedirectUri(
       expiresAt = now + Math.round(body.expiresInDays * 86_400_000);
     }
 
+    const allowedScopes = kind === 'ai' ? AI_SCOPE_SET : VALID_PAT_SCOPE_SET;
     let scopes: string[];
     if (body?.scopes !== undefined) {
       if (!Array.isArray(body.scopes) || body.scopes.length === 0) {
         return c.json({ error: 'INVALID_SCOPE', message: 'scopes must be a non-empty array' }, 400);
       }
-      const normalized = body.scopes.map(String);
-      const invalid = normalized.filter((s) => !VALID_PAT_SCOPE_SET.has(s));
+      const normalized = [...new Set(body.scopes.map(String))];
+      const invalid = normalized.filter((s) => !allowedScopes.has(s));
       if (invalid.length > 0) {
         return c.json(
           {
             error: 'INVALID_SCOPE',
-            message: `Unknown PAT scope(s): ${invalid.join(', ')}. Allowed: ${VALID_PAT_SCOPES.join(', ')}`,
+            message: `Scope(s) not allowed on ${kind} tokens: ${invalid.join(', ')}. Allowed: ${[...allowedScopes].join(', ')}`,
           },
           400,
         );
       }
       scopes = normalized;
+    } else if (kind === 'ai') {
+      return c.json(
+        { error: 'INVALID_SCOPE', message: 'AI assistant tokens need an explicit list of scopes' },
+        400,
+      );
     } else {
-      scopes = [...VALID_PAT_SCOPES];
+      scopes = [...DEFAULT_PAT_SCOPES];
     }
 
     const generated = await generatePersonalAccessToken();
@@ -3839,6 +3899,7 @@ function validateOnboardingRedirectUri(
       id: crypto.randomUUID(),
       userId,
       name,
+      kind,
       tokenPrefix: generated.tokenPrefix,
       tokenHash: generated.tokenHash,
       scopes,

@@ -405,6 +405,10 @@ export const MIGRATIONS: readonly Migration[] = [
         ON share_links (vehicle_id, created_at DESC)`,
     ],
   },
+  {
+    id: '0007_mcp_tokens',
+    statements: [`ALTER TABLE api_tokens ADD COLUMN kind TEXT NOT NULL DEFAULT 'api'`],
+  },
 ];
 
 /**

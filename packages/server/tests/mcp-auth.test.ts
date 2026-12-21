@@ -1,0 +1,154 @@
+import {
+  CostGovernor,
+  IdentityProviderRegistry,
+  ProviderRegistry,
+} from '@opentelematics/core';
+import { SimulatorProvider } from '@opentelematics/provider-simulator';
+import { SqliteStorageAdapter, runMigrations } from '@opentelematics/storage';
+import { NodeSqliteSqlDriver } from '@opentelematics/storage/node';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_PAT_SCOPES, createApp } from '../src/app.js';
+
+const DAY_MS = 86_400_000;
+const drivers: NodeSqliteSqlDriver[] = [];
+
+async function harness() {
+  const driver = new NodeSqliteSqlDriver(':memory:');
+  drivers.push(driver);
+  await runMigrations(driver);
+  const storage = new SqliteStorageAdapter(driver);
+  const providers = new ProviderRegistry();
+  const simulator = new SimulatorProvider({ initialNowMs: 1_750_000_000_000 });
+  providers.register(simulator);
+  const app = createApp({
+    storage,
+    providers,
+    identityProviders: new IdentityProviderRegistry(),
+    costGovernor: new CostGovernor(),
+    encryptionKey: 'test-encryption-key-32-bytes-minimum!!',
+    sessionSecret: 'test-session-secret-32-bytes-minimum!!',
+    demoMode: true,
+    simulator,
+    runtime: 'test',
+  });
+  const login = await app.request('/api/auth/demo-login', { method: 'POST' });
+  const { token } = (await login.json()) as { token: string };
+  const owner = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+  const createToken = (body: Record<string, unknown>) =>
+    app.request('/api/tokens', { method: 'POST', headers: owner, body: JSON.stringify(body) });
+
+  const createRaw = async (body: Record<string, unknown>) => {
+    const res = await createToken(body);
+    expect(res.status).toBe(201);
+    const json = (await res.json()) as { rawToken: string };
+    return { Authorization: `Bearer ${json.rawToken}`, 'Content-Type': 'application/json' };
+  };
+
+  return { app, storage, owner, createToken, createRaw };
+}
+
+afterEach(() => {
+  while (drivers.length > 0) drivers.pop()!.close();
+});
+
+describe('AI token kind', () => {
+  it('creates api tokens with the 7 default scopes when none are given', async () => {
+    const { createToken } = await harness();
+    const res = await createToken({ name: 'script' });
+    expect(res.status).toBe(201);
+    const { token } = (await res.json()) as { token: { scopes: string[]; kind: string } };
+    expect(token.kind).toBe('api');
+    expect(token.scopes).toEqual([...DEFAULT_PAT_SCOPES]);
+    expect(DEFAULT_PAT_SCOPES).toEqual([
+      'read:vehicles',
+      'read:drives',
+      'read:charges',
+      'read:health',
+      'read:tax',
+      'read:alerts',
+      'read:stream',
+    ]);
+  });
+
+  it('refuses sharing scopes on api tokens', async () => {
+    const { createToken } = await harness();
+    const res = await createToken({ name: 'script', kind: 'api', scopes: ['read:notes'] });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe('INVALID_SCOPE');
+  });
+
+  it('requires explicit, AI-allowed scopes for ai tokens', async () => {
+    const { createToken } = await harness();
+    const none = await createToken({ name: 'assistant', kind: 'ai' });
+    expect(none.status).toBe(400);
+    expect(((await none.json()) as { error: string }).error).toBe('INVALID_SCOPE');
+
+    const alerts = await createToken({ name: 'assistant', kind: 'ai', scopes: ['read:alerts'] });
+    expect(alerts.status).toBe(400);
+    expect(((await alerts.json()) as { error: string }).error).toBe('INVALID_SCOPE');
+
+    const ok = await createToken({
+      name: 'assistant',
+      kind: 'ai',
+      scopes: ['read:vehicles', 'read:notes', 'share:times'],
+    });
+    expect(ok.status).toBe(201);
+  });
+
+  it('gives ai tokens a 90-day expiry by default', async () => {
+    const { createToken } = await harness();
+    const res = await createToken({ name: 'assistant', kind: 'ai', scopes: ['read:vehicles'] });
+    const { token } = (await res.json()) as {
+      token: { kind: string; expiresAt: number; createdAt: number };
+    };
+    expect(token.kind).toBe('ai');
+    expect(token.expiresAt - token.createdAt).toBe(90 * DAY_MS);
+  });
+
+  it('confines ai tokens to /api/mcp', async () => {
+    const { app, createRaw } = await harness();
+    const ai = await createRaw({ name: 'assistant', kind: 'ai', scopes: ['read:vehicles'] });
+
+    const list = await app.request('/api/vehicles', { headers: ai });
+    expect(list.status).toBe(403);
+    expect(((await list.json()) as { error: string }).error).toBe('PAT_WRONG_KIND');
+
+    const poll = await app.request('/api/vehicles/veh-sim-model-y/poll', {
+      method: 'POST',
+      headers: ai,
+    });
+    expect(poll.status).toBe(403);
+    expect(((await poll.json()) as { error: string }).error).toBe('PAT_WRONG_KIND');
+
+    const mcp = await app.request('/api/mcp', { method: 'POST', headers: ai, body: '{}' });
+    expect(mcp.status).not.toBe(403);
+  });
+
+  it('refuses api tokens on /api/mcp', async () => {
+    const { app, createRaw } = await harness();
+    const api = await createRaw({ name: 'script' });
+    const res = await app.request('/api/mcp', { method: 'POST', headers: api, body: '{}' });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toBe('PAT_WRONG_KIND');
+  });
+
+  it('reads tokens stored before kinds existed as api tokens', async () => {
+    const { storage } = await harness();
+    const users = await storage.listUsers();
+    await storage.insertApiToken({
+      id: 'legacy',
+      userId: users[0]!.id,
+      name: 'legacy',
+      tokenPrefix: 'ot_pat_legacy00',
+      tokenHash: 'legacy-hash',
+      scopes: ['read:vehicles'],
+      lastUsedAt: null,
+      expiresAt: null,
+      createdAt: 1,
+      revokedAt: null,
+    } as never);
+    const stored = await storage.getApiTokenByHash('legacy-hash');
+    expect(stored?.kind).toBe('api');
+  });
+});

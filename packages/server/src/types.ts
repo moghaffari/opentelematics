@@ -81,6 +81,9 @@ export interface AuthVariables {
   isPat?: boolean;
   authType?: 'session' | 'pat' | 'ticket';
   patScopes?: string[];
+  patId?: string;
+  patName?: string;
+  patKind?: 'api' | 'ai';
 }
 
 export type TripCostBasis = 'preceding_charge' | 'weighted_average' | 'unpriced';

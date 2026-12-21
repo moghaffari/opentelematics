@@ -396,6 +396,7 @@ function mapApiTokenRow(row: Record<string, unknown>): PersonalAccessToken {
     id: String(row.id),
     userId: String(row.user_id),
     name: String(row.name),
+    kind: row.kind === 'ai' ? 'ai' : 'api',
     tokenPrefix: String(row.token_prefix),
     tokenHash: String(row.token_hash),
     scopes: parseJson<string[]>(row.scopes_json, []),
@@ -1153,8 +1154,8 @@ export class SqliteStorageAdapter implements StorageAdapter {
     await this.driver.execute(
       `INSERT INTO api_tokens (
         id, user_id, name, token_prefix, token_hash, scopes_json,
-        last_used_at, expires_at, created_at, revoked_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        last_used_at, expires_at, created_at, revoked_at, kind
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         token.id,
         token.userId,
@@ -1166,6 +1167,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
         token.expiresAt ?? null,
         token.createdAt,
         token.revokedAt ?? null,
+        token.kind ?? 'api',
       ],
     );
   }
