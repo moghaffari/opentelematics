@@ -16,8 +16,17 @@ describe('zoned time helpers', () => {
   it('finds local midnight after a daylight-saving change', () => {
     expect(localDayStartMs('2026-10-26', 'Europe/Berlin')).toBe(Date.UTC(2026, 9, 25, 23));
     expect(localDayStartMs('2026-03-30', 'America/New_York')).toBe(Date.UTC(2026, 2, 30, 4));
+    // Southern hemisphere, end of daylight saving: needs the second offset pass.
+    expect(localDayStartMs('2026-04-05', 'Pacific/Auckland')).toBe(Date.UTC(2026, 3, 4, 11));
     // Santiago skips midnight on 2026-09-06 (00:00 becomes 01:00): the day starts at 01:00 local.
     expect(localDayStartMs('2026-09-06', 'America/Santiago')).toBe(Date.UTC(2026, 8, 6, 4));
+  });
+
+  it('rejects days that do not exist', () => {
+    for (const bad of ['2026-02-31', '2026-13-01', '2026-00-10', '2026-2-1']) {
+      expect(() => localDayStartMs(bad, 'UTC')).toThrow(RangeError);
+    }
+    expect(localDayStartMs('2028-02-29', 'UTC')).toBe(Date.UTC(2028, 1, 29));
   });
 
   it('formats local times with the offset', () => {

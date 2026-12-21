@@ -82,7 +82,11 @@ export function localDate(ms: number, timeZone: string): string {
 export function localDayStartMs(day: string, timeZone: string): number {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
   if (!match) throw new RangeError(`Invalid day: ${day}`);
-  const guess = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const date = new Date(0);
+  date.setUTCFullYear(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const guess = date.getTime();
+  // Date rolls 2026-02-31 over to March; refuse days that do not exist.
+  if (localDate(guess, 'UTC') !== day) throw new RangeError(`Invalid day: ${day}`);
   let start = guess - offsetMs(guess, timeZone);
   start = guess - offsetMs(start, timeZone);
   if (localDate(start, timeZone) !== day) {
