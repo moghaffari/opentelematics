@@ -336,6 +336,8 @@ export interface TaxReport {
   weightedCostPerKwh: number | null;
   totalChargedKwh: number;
   totalChargingCost: number;
+  /** Priced charging per currency; older servers leave it out. */
+  chargingCostByCurrency?: { currency: string; chargedKwh: number; cost: number }[];
   receiptCount: number;
   summary: TaxReportSummary;
   businessTrips: TaxReportBusinessTrip[];

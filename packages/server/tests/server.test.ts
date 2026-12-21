@@ -13,6 +13,7 @@ import { NodeSqliteSqlDriver } from '@opentelematics/storage/node';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { seedDemoData } from '../src/demo-seed.js';
+import { computeTaxReport } from '../src/tax-report.js';
 
 const TEST_ENC_KEY = 'test-encryption-key-32-bytes-minimum!!';
 const TEST_SESS_SECRET = 'test-session-secret-32-bytes-minimum!!';
@@ -2123,3 +2124,28 @@ describe('demo vehicles', () => {
   });
 });
 
+
+describe('tax report', () => {
+  it('tax report keeps currencies apart', () => {
+    const base = {
+      vehicleId: 'v',
+      endedAt: 2,
+      status: 'completed' as const,
+      maxPowerKw: 11,
+      chargerType: 'ac' as const,
+      durationSec: 3600,
+      tag: 'business' as const,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const report = computeTaxReport('v', [], [
+      { ...base, id: 'c1', startedAt: 1, energyAddedKwh: 30, cost: 10, currency: 'EUR' },
+      { ...base, id: 'c2', startedAt: 2, energyAddedKwh: 40, cost: 20, currency: 'CHF' },
+      { ...base, id: 'c3', startedAt: 3, energyAddedKwh: 10, cost: 5.555, currency: 'EUR' },
+    ]);
+    expect(report.chargingCostByCurrency).toEqual([
+      { currency: 'CHF', chargedKwh: 40, cost: 20 },
+      { currency: 'EUR', chargedKwh: 40, cost: 15.56 },
+    ]);
+  });
+});

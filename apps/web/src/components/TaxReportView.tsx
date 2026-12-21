@@ -73,6 +73,8 @@ export function TaxReportView({ vehicle }: TaxReportViewProps) {
     : 0;
   const businessPct = totalDist > 0 && report ? (report.summary.businessDistanceKm / totalDist) * 100 : 0;
   const privatePct = totalDist > 0 && report ? (report.summary.privateDistanceKm / totalDist) * 100 : 0;
+  const currencyTotals = report?.chargingCostByCurrency ?? [];
+  const mixedCurrencies = currencyTotals.length > 1;
 
   return (
     <div className="space-y-5">
@@ -144,11 +146,17 @@ export function TaxReportView({ vehicle }: TaxReportViewProps) {
               icon={Calculator}
               label="Weighted Avg Cost"
               value={
-                report.weightedCostPerKwh != null
-                  ? `${formatCurrency(report.weightedCostPerKwh, report.currency, 3)}/kWh`
-                  : 'Unpriced'
+                mixedCurrencies
+                  ? 'Mixed currencies'
+                  : report.weightedCostPerKwh != null
+                    ? `${formatCurrency(report.weightedCostPerKwh, report.currency, 3)}/kWh`
+                    : 'Unpriced'
               }
-              sub={`Total charged: ${formatCurrency(report.totalChargingCost, report.currency)}`}
+              sub={`Total charged: ${
+                mixedCurrencies
+                  ? currencyTotals.map((t) => formatCurrency(t.cost, t.currency)).join(' · ')
+                  : formatCurrency(report.totalChargingCost, report.currency)
+              }`}
             />
             <div className="bg-gradient-to-br from-emerald-500/15 to-zinc-900 border border-emerald-500/35 rounded-2xl p-4 space-y-1.5">
               <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-300">

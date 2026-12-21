@@ -1,5 +1,10 @@
 import type { ChargeSession, Drive } from '@opentelematics/core';
-import type { TaxReport, TaxReportBusinessTrip, TripCostBasis } from './types.js';
+import type {
+  TaxReport,
+  TaxReportBusinessTrip,
+  TaxReportCurrencyTotal,
+  TripCostBasis,
+} from './types.js';
 
 function round4(value: number): number {
   return Math.round(value * 10_000) / 10_000;
@@ -47,13 +52,26 @@ export function computeTaxReport(
     }
   }
 
+  const byCurrency = new Map<string, { kwh: number; cost: number }>();
   for (const c of pricedCharges) {
     totalChargedKwh += c.energyAddedKwh;
     totalChargingCost += c.cost ?? 0;
     if (c.currency) {
       currency = c.currency;
     }
+    const key = c.currency || 'USD';
+    const total = byCurrency.get(key) ?? { kwh: 0, cost: 0 };
+    total.kwh += c.energyAddedKwh;
+    total.cost += c.cost ?? 0;
+    byCurrency.set(key, total);
   }
+  const chargingCostByCurrency: TaxReportCurrencyTotal[] = [...byCurrency.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([code, total]) => ({
+      currency: code,
+      chargedKwh: round3(total.kwh),
+      cost: round2(total.cost),
+    }));
 
   const weightedCostPerKwh =
     totalChargedKwh > 0 ? round4(totalChargingCost / totalChargedKwh) : null;
@@ -148,6 +166,7 @@ export function computeTaxReport(
     weightedCostPerKwh,
     totalChargedKwh: round3(totalChargedKwh),
     totalChargingCost: round2(totalChargingCost),
+    chargingCostByCurrency,
     receiptCount,
     summary: {
       businessDistanceKm: round3(businessDistanceKm),

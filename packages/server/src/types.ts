@@ -112,12 +112,22 @@ export interface TaxReportSummary {
   untaggedDistanceKm: number;
 }
 
+export interface TaxReportCurrencyTotal {
+  currency: string;
+  chargedKwh: number;
+  cost: number;
+}
+
 export interface TaxReport {
   vehicleId: string;
+  /** The last priced charge's currency. With several currencies, use `chargingCostByCurrency`. */
   currency: string;
   weightedCostPerKwh: number | null;
   totalChargedKwh: number;
+  /** Sum of every priced charge; mixes currencies when there are several. */
   totalChargingCost: number;
+  /** Priced charging per currency, sorted by currency. Never adds currencies together. */
+  chargingCostByCurrency: TaxReportCurrencyTotal[];
   receiptCount: number;
   summary: TaxReportSummary;
   businessTrips: TaxReportBusinessTrip[];

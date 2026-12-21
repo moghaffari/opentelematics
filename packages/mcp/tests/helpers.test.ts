@@ -144,6 +144,10 @@ describe('cleanText', () => {
     expect(out).not.toMatch(/[\n\u0007]/);
   });
 
+  it('hides UUID-shaped ids typed into text', () => {
+    expect(cleanText('see 7C1E3F0A-1b2c-4d5e-8f90-a1b2c3d4e5f6 now')).toBe('see [id] now');
+  });
+
   it('hides VINs and returns null for empty text', () => {
     expect(cleanText('car 5YJYGDEE1MF000001 ok')).toBe('car [VIN] ok');
     expect(cleanText(' \n ')).toBeNull();
