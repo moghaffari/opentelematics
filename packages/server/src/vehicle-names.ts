@@ -21,7 +21,7 @@ export async function ensureUniqueVehicleNames(
   for (const vehicle of vehicles) {
     const name = uniqueVehicleName(vehicle.displayName, taken);
     if (name !== vehicle.displayName) {
-      await storage.upsertVehicle({ ...vehicle, displayName: name, updatedAt: now });
+      await storage.renameVehicle(vehicle.id, name, now);
       renamed++;
     }
     taken.push(name);
@@ -32,7 +32,13 @@ export async function ensureUniqueVehicleNames(
 }
 
 /** A free name for a car being added for the first time. */
-export async function freeVehicleName(storage: StorageAdapter, desired: string): Promise<string> {
-  const taken = (await storage.listVehicles()).map((vehicle) => vehicle.displayName);
+export async function freeVehicleName(
+  storage: StorageAdapter,
+  desired: string,
+  selfId?: string,
+): Promise<string> {
+  const taken = (await storage.listVehicles())
+    .filter((vehicle) => vehicle.id !== selfId)
+    .map((vehicle) => vehicle.displayName);
   return uniqueVehicleName(desired, taken);
 }

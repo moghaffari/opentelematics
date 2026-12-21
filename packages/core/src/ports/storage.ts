@@ -32,7 +32,9 @@ export interface DateRangeQuery {
 
 export interface StorageAdapter {
   // Vehicles
+  /** Inserts a car, or updates every field except `displayName` (see `renameVehicle`). */
   upsertVehicle(vehicle: Vehicle): Promise<void>;
+  renameVehicle(id: string, displayName: string, updatedAt: number): Promise<void>;
   getVehicle(id: string): Promise<Vehicle | null>;
   getVehicleByExternalId(providerId: string, externalId: string): Promise<Vehicle | null>;
   listVehicles(): Promise<Vehicle[]>;

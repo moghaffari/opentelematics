@@ -2465,6 +2465,9 @@ function validateOnboardingRedirectUri(
     };
 
     await deps.storage.upsertVehicle(updated);
+    if (nextDisplayName !== existing.displayName) {
+      await deps.storage.renameVehicle(id, nextDisplayName, updated.updatedAt);
+    }
     await recordAudit(
       c,
       'vehicle.update',

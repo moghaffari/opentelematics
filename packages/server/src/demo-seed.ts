@@ -606,7 +606,9 @@ async function saveDemoVehicle(
     providerId: simulator.id,
     externalId: info.externalId,
     vin: info.vin ?? null,
-    displayName: await freeVehicleName(storage, info.displayName),
+    displayName:
+      (await storage.getVehicle(vehicleId))?.displayName ??
+      (await freeVehicleName(storage, info.displayName, vehicleId)),
     make: info.make,
     model: info.model ?? null,
     year: info.year ?? null,

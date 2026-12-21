@@ -10,6 +10,7 @@ import { SqliteStorageAdapter, runMigrations } from '@opentelematics/storage';
 import { NodeSqliteSqlDriver } from '@opentelematics/storage/node';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { seedDemoData } from '../src/demo-seed.js';
 import { ensureUniqueVehicleNames } from '../src/vehicle-names.js';
 import { syncVolvoVehicles } from '../src/volvo-loader.js';
 
@@ -125,5 +126,30 @@ describe('unique vehicle names', () => {
     await syncVolvoVehicles(storage, provider, () => 2000);
     const again = (await storage.listVehicles()).map((v) => v.displayName).sort();
     expect(again).toEqual(['2024 Volvo EX40', '2024 Volvo EX40 (2)']);
+  });
+
+  it('keeps demo car names when the seed runs again', async () => {
+    const storage = await freshStorage();
+    const simulator = new SimulatorProvider({ initialNowMs: 1_750_000_000_000 });
+    await seedDemoData(storage, simulator, 1_750_000_000_000);
+    const before = (await storage.listVehicles()).map((v) => v.displayName).sort();
+    await storage.deleteSetting('demo.seeded.v1');
+    await seedDemoData(storage, simulator, 1_750_000_000_000).catch(() => undefined);
+    const after = (await storage.listVehicles()).map((v) => v.displayName).sort();
+    expect(after).toEqual(before);
+  });
+
+  it('keeps a migrated name when a stale poll writes the car back', async () => {
+    const storage = await freshStorage();
+    await storage.upsertVehicle(car('a', 'Volvo EX40', 1));
+    await storage.upsertVehicle(car('b', 'Volvo EX40', 2));
+    const stale = await storage.getVehicle('b');
+
+    await ensureUniqueVehicleNames(storage, 10);
+    await storage.upsertVehicle({ ...stale!, state: 'driving', updatedAt: 20 });
+
+    const b = await storage.getVehicle('b');
+    expect(b?.state).toBe('driving');
+    expect(b?.displayName).toBe('Volvo EX40 (2)');
   });
 });
