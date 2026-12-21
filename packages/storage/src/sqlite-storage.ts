@@ -431,6 +431,18 @@ export class SqliteStorageAdapter implements StorageAdapter {
   // Vehicles
   // -------------------------------------------------------------------------
 
+  async renameVehicle(id: string, displayName: string, updatedAt: number): Promise<void> {
+    await this.driver.execute(
+      'UPDATE vehicles SET display_name = ?, updated_at = ? WHERE id = ?',
+      [displayName, updatedAt, id],
+    );
+  }
+
+  /**
+   * Inserts a car, or updates everything except its display name. Names change
+   * only through `renameVehicle`, so a poll holding an older copy of the car
+   * cannot write back a name that was changed meanwhile.
+   */
   async upsertVehicle(v: Vehicle): Promise<void> {
     await this.driver.execute(
       `INSERT INTO vehicles (
@@ -442,7 +454,6 @@ export class SqliteStorageAdapter implements StorageAdapter {
         provider_id = excluded.provider_id,
         external_id = excluded.external_id,
         vin = excluded.vin,
-        display_name = excluded.display_name,
         make = excluded.make,
         model = excluded.model,
         year = excluded.year,

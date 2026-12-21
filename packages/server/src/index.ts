@@ -63,3 +63,4 @@ export type {
   TaxReportSummary,
   TripCostBasis,
 } from './types.js';
+export { ensureUniqueVehicleNames, UNIQUE_NAMES_SETTING_KEY } from './vehicle-names.js';
