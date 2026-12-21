@@ -281,6 +281,17 @@ describe('@opentelematics/cloudflare Worker', () => {
     expect(Number(ws.exp)).toBeLessThan(Date.now() / 1000 + 3700);
     expect((await request(url)).status).toBe(401);
 
+    // AI assistant tokens only work on /api/mcp, so they can't open the live stream either.
+    const created = await request('/api/tokens', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'assistant', kind: 'ai', scopes: ['read:vehicles'] }),
+    });
+    const { rawToken } = (await created.json()) as { rawToken: string };
+    const aiWs = await request('/api/events/ws', { headers: { Authorization: `Bearer ${rawToken}` } });
+    expect(aiWs.status).toBe(403);
+    expect(((await aiWs.json()) as { error: string }).error).toBe('PAT_WRONG_KIND');
+
     close();
   });
 

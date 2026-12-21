@@ -363,6 +363,18 @@ async function authorizeWebSocket(
         ),
       };
     }
+    if (pat.kind === 'ai') {
+      return {
+        ok: false,
+        response: Response.json(
+          {
+            error: 'PAT_WRONG_KIND',
+            message: 'AI assistant tokens can only be used on the MCP endpoint',
+          },
+          { status: 403 },
+        ),
+      };
+    }
     if (!pat.scopes.includes('read:stream')) {
       return {
         ok: false,

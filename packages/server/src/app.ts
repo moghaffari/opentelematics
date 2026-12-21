@@ -3847,6 +3847,15 @@ function validateOnboardingRedirectUri(
     const kind: 'api' | 'ai' = body?.kind === 'ai' ? 'ai' : 'api';
 
     const now = nowFn();
+    if (kind === 'ai' && body?.expiresInDays === null) {
+      return c.json(
+        {
+          error: 'INVALID_TTL',
+          message: `AI assistant tokens must expire (1 to ${MAX_PAT_TTL_DAYS} days)`,
+        },
+        400,
+      );
+    }
     let expiresAt: number | null =
       kind === 'ai' ? now + AI_TOKEN_DEFAULT_TTL_DAYS * 86_400_000 : null;
     if (body?.expiresInDays !== undefined && body.expiresInDays !== null) {
@@ -3964,7 +3973,7 @@ function validateOnboardingRedirectUri(
     if (!config.enabled) {
       return c.json({ error: 'NOT_FOUND', message: 'Not found' }, 404);
     }
-    if (c.req.method === 'GET') {
+    if (c.req.method === 'GET' || c.req.method === 'HEAD') {
       c.header('Allow', 'POST');
       return c.json({ error: 'METHOD_NOT_ALLOWED', message: 'Use POST for MCP requests' }, 405);
     }

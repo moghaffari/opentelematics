@@ -133,21 +133,27 @@ describe('AI token kind', () => {
     expect(((await res.json()) as { error: string }).error).toBe('PAT_WRONG_KIND');
   });
 
+  it('refuses a non-expiring ai token', async () => {
+    const { createToken } = await harness();
+    const res = await createToken({
+      name: 'assistant',
+      kind: 'ai',
+      scopes: ['read:vehicles'],
+      expiresInDays: null,
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe('INVALID_TTL');
+  });
+
   it('reads tokens stored before kinds existed as api tokens', async () => {
     const { storage } = await harness();
     const users = await storage.listUsers();
-    await storage.insertApiToken({
-      id: 'legacy',
-      userId: users[0]!.id,
-      name: 'legacy',
-      tokenPrefix: 'ot_pat_legacy00',
-      tokenHash: 'legacy-hash',
-      scopes: ['read:vehicles'],
-      lastUsedAt: null,
-      expiresAt: null,
-      createdAt: 1,
-      revokedAt: null,
-    } as never);
+    // A row written without the kind column, as rows from before migration 0007 are.
+    await drivers.at(-1)!.execute(
+      `INSERT INTO api_tokens (id, user_id, name, token_prefix, token_hash, scopes_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ['legacy', users[0]!.id, 'legacy', 'ot_pat_legacy00', 'legacy-hash', '["read:vehicles"]', 1],
+    );
     const stored = await storage.getApiTokenByHash('legacy-hash');
     expect(stored?.kind).toBe('api');
   });
@@ -182,6 +188,8 @@ describe('MCP on/off setting', () => {
     const ai = await createRaw({ name: 'assistant', kind: 'ai', scopes: ['read:vehicles'] });
     const get = await app.request('/api/mcp', { headers: ai });
     expect(get.status).toBe(405);
+    const head = await app.request('/api/mcp', { method: 'HEAD', headers: ai });
+    expect(head.status).toBe(405);
   });
 
   it('rejects limits outside 1–600 per minute and 1–100000 per day', async () => {
