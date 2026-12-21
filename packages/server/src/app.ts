@@ -78,6 +78,7 @@ import { formatChargesCsv, formatDrivesCsv, formatTaxReportCsv } from './csv.js'
 import { seedDemoData } from './demo-seed.js';
 import { EventHub } from './events.js';
 import { OPENAPI_SPEC } from './openapi.js';
+import { applyMcpConfigPatch, loadMcpConfig, MCP_CONFIG_SETTING_KEY } from './mcp-config.js';
 import { DEMO_USER_ID, hasRealOwner, isDisabledDemoUser, releaseDemoOwnerSlot } from './demo-user.js';
 import {
   DIGEST_CONFIG_SETTING_KEY,
@@ -211,6 +212,7 @@ function isPatBlockedPath(path: string): boolean {
     path.startsWith('/api/privacy/') ||
     path === '/api/audit-logs' ||
     path === '/api/tokens' ||
+    path === '/api/mcp/config' ||
     path.startsWith('/api/tokens/') ||
     path.startsWith('/api/onboarding/') ||
     path === '/api/export/json' ||
@@ -3930,6 +3932,43 @@ function validateOnboardingRedirectUri(
     }
     await recordAudit(c, 'token.revoke', `token:${id}`, 'Personal access token revoked');
     return c.json({ ok: true });
+  });
+
+  // ---------------------------------------------------------------------------
+  // MCP (AI assistants)
+  // ---------------------------------------------------------------------------
+
+  app.get('/api/mcp/config', requireAuthorized(['owner']), async (c) => {
+    return c.json({ config: await loadMcpConfig(deps.storage) });
+  });
+
+  app.patch('/api/mcp/config', requireAuthorized(['owner']), async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const result = applyMcpConfigPatch(await loadMcpConfig(deps.storage), body);
+    if ('error' in result) {
+      return c.json({ error: 'INVALID_REQUEST', message: result.error }, 400);
+    }
+    const now = nowFn();
+    await deps.storage.setSetting(MCP_CONFIG_SETTING_KEY, JSON.stringify(result.config), now);
+    await recordAudit(
+      c,
+      'mcp.config',
+      'mcp_config',
+      `MCP ${result.config.enabled ? 'on' : 'off'}, ${result.config.perMinute}/min, ${result.config.perDay}/day`,
+    );
+    return c.json({ config: result.config });
+  });
+
+  app.all(MCP_PATH, requireAuthorized(), async (c) => {
+    const config = await loadMcpConfig(deps.storage);
+    if (!config.enabled) {
+      return c.json({ error: 'NOT_FOUND', message: 'Not found' }, 404);
+    }
+    if (c.req.method === 'GET') {
+      c.header('Allow', 'POST');
+      return c.json({ error: 'METHOD_NOT_ALLOWED', message: 'Use POST for MCP requests' }, 405);
+    }
+    return c.json({ error: 'NOT_IMPLEMENTED', message: 'The MCP endpoint is not ready yet' }, 501);
   });
 
   // ---------------------------------------------------------------------------

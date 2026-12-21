@@ -152,3 +152,54 @@ describe('AI token kind', () => {
     expect(stored?.kind).toBe('api');
   });
 });
+
+describe('MCP on/off setting', () => {
+  it('returns 404 on /api/mcp while MCP is off', async () => {
+    const { app, createRaw } = await harness();
+    const ai = await createRaw({ name: 'assistant', kind: 'ai', scopes: ['read:vehicles'] });
+    const post = await app.request('/api/mcp', { method: 'POST', headers: ai, body: '{}' });
+    expect(post.status).toBe(404);
+    const get = await app.request('/api/mcp', { headers: ai });
+    expect(get.status).toBe(404);
+  });
+
+  it('lets the owner turn MCP on, and then answers GET with 405', async () => {
+    const { app, owner, createRaw } = await harness();
+    const before = await app.request('/api/mcp/config', { headers: owner });
+    expect(await before.json()).toEqual({
+      config: { enabled: false, perMinute: 30, perDay: 1000 },
+    });
+
+    const patch = await app.request('/api/mcp/config', {
+      method: 'PATCH',
+      headers: owner,
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(patch.status).toBe(200);
+    const after = await app.request('/api/mcp/config', { headers: owner });
+    expect(((await after.json()) as { config: { enabled: boolean } }).config.enabled).toBe(true);
+
+    const ai = await createRaw({ name: 'assistant', kind: 'ai', scopes: ['read:vehicles'] });
+    const get = await app.request('/api/mcp', { headers: ai });
+    expect(get.status).toBe(405);
+  });
+
+  it('rejects limits outside 1–600 per minute and 1–100000 per day', async () => {
+    const { app, owner } = await harness();
+    for (const body of [{ perMinute: 0 }, { perMinute: 601 }, { perDay: 0 }, { perDay: 100_001 }]) {
+      const res = await app.request('/api/mcp/config', {
+        method: 'PATCH',
+        headers: owner,
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it('keeps the MCP settings away from tokens', async () => {
+    const { app, createRaw } = await harness();
+    const api = await createRaw({ name: 'script' });
+    const res = await app.request('/api/mcp/config', { headers: api });
+    expect(res.status).toBe(403);
+  });
+});
