@@ -8,6 +8,7 @@ import { SqliteStorageAdapter, runMigrations } from '@opentelematics/storage';
 import { NodeSqliteSqlDriver } from '@opentelematics/storage/node';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_PAT_SCOPES, createApp } from '../src/app.js';
+import { loadTimeZone } from '../src/time-zone.js';
 
 const DAY_MS = 86_400_000;
 const drivers: NodeSqliteSqlDriver[] = [];
@@ -208,6 +209,44 @@ describe('MCP on/off setting', () => {
     const { app, createRaw } = await harness();
     const api = await createRaw({ name: 'script' });
     const res = await app.request('/api/mcp/config', { headers: api });
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('time zone', () => {
+  const patch = (app: Awaited<ReturnType<typeof harness>>['app'], headers: Record<string, string>, timeZone: unknown) =>
+    app.request('/api/settings/time-zone', { method: 'PATCH', headers, body: JSON.stringify({ timeZone }) });
+
+  it('defaults to UTC', async () => {
+    const { app, owner } = await harness();
+    const res = await app.request('/api/settings/time-zone', { headers: owner });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ timeZone: 'UTC' });
+  });
+
+  it('saves Europe/Berlin', async () => {
+    const { app, owner, storage } = await harness();
+    const res = await patch(app, owner, 'Europe/Berlin');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ timeZone: 'Europe/Berlin' });
+    const again = await app.request('/api/settings/time-zone', { headers: owner });
+    expect(await again.json()).toEqual({ timeZone: 'Europe/Berlin' });
+    expect(await loadTimeZone(storage)).toBe('Europe/Berlin');
+  });
+
+  it('rejects Mars/Base with 400 INVALID_TIME_ZONE', async () => {
+    const { app, owner } = await harness();
+    for (const bad of ['Mars/Base', '', 42, null]) {
+      const res = await patch(app, owner, bad);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe('INVALID_TIME_ZONE');
+    }
+  });
+
+  it('is blocked for tokens', async () => {
+    const { app, createRaw } = await harness();
+    const api = await createRaw({ name: 'script' });
+    const res = await app.request('/api/settings/time-zone', { headers: api });
     expect(res.status).toBe(403);
   });
 });

@@ -23,6 +23,7 @@ import {
   generateTotpSecret,
   groupRoadTrips,
   hashPassword,
+  isValidTimeZone,
   normalizeVehicleName,
   hashRecoveryCode,
   hashToken,
@@ -80,6 +81,7 @@ import { seedDemoData } from './demo-seed.js';
 import { EventHub } from './events.js';
 import { OPENAPI_SPEC } from './openapi.js';
 import { applyMcpConfigPatch, loadMcpConfig, MCP_CONFIG_SETTING_KEY } from './mcp-config.js';
+import { loadTimeZone, TIME_ZONE_SETTING_KEY } from './time-zone.js';
 import { DEMO_USER_ID, hasRealOwner, isDisabledDemoUser, releaseDemoOwnerSlot } from './demo-user.js';
 import {
   DIGEST_CONFIG_SETTING_KEY,
@@ -214,6 +216,7 @@ function isPatBlockedPath(path: string): boolean {
     path === '/api/audit-logs' ||
     path === '/api/tokens' ||
     path === '/api/mcp/config' ||
+    path === '/api/settings/time-zone' ||
     path.startsWith('/api/tokens/') ||
     path.startsWith('/api/onboarding/') ||
     path === '/api/export/json' ||
@@ -3981,6 +3984,29 @@ function validateOnboardingRedirectUri(
       `MCP ${result.config.enabled ? 'on' : 'off'}, ${result.config.perMinute}/min, ${result.config.perDay}/day`,
     );
     return c.json({ config: result.config });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Time zone (local days and times, used by AI answers)
+  // ---------------------------------------------------------------------------
+
+  app.get('/api/settings/time-zone', requireAuthorized(['owner']), async (c) => {
+    return c.json({ timeZone: await loadTimeZone(deps.storage) });
+  });
+
+  app.patch('/api/settings/time-zone', requireAuthorized(['owner']), async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { timeZone?: unknown } | null;
+    const timeZone = typeof body?.timeZone === 'string' ? body.timeZone.trim() : '';
+    if (!isValidTimeZone(timeZone)) {
+      return c.json(
+        { error: 'INVALID_TIME_ZONE', message: 'timeZone must be an IANA time zone name, such as Europe/Berlin' },
+        400,
+      );
+    }
+    const now = nowFn();
+    await deps.storage.setSetting(TIME_ZONE_SETTING_KEY, JSON.stringify(timeZone), now);
+    await recordAudit(c, 'settings.time_zone', 'time_zone', `Time zone ${timeZone}`);
+    return c.json({ timeZone });
   });
 
   app.all(MCP_PATH, requireAuthorized(), async (c) => {

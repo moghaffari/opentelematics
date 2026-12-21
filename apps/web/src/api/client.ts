@@ -508,6 +508,15 @@ export const api = {
   downloadOpenApiSpec: () =>
     downloadFile('/api/openapi.json', 'opentelematics-openapi.json'),
 
+  // Time zone (owner only)
+  getTimeZone: () => request<{ timeZone: string }>('/api/settings/time-zone'),
+
+  setTimeZone: (timeZone: string) =>
+    request<{ timeZone: string }>('/api/settings/time-zone', {
+      method: 'PATCH',
+      body: { timeZone },
+    }),
+
   // Location Privacy & Retention
   getPrivacyConfig: () => request<{ config: PrivacyConfig }>('/api/privacy'),
 

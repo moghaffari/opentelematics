@@ -23,6 +23,8 @@ import type {
   Vehicle,
 } from '../types';
 import { formatDateShort, formatDateTime } from '../utils/format';
+import { IS_STATIC_DEMO } from '../utils/env';
+import { TimeZoneCard } from './TimeZoneCard';
 
 interface SettingsViewProps {
   vehicles: Vehicle[];
@@ -410,6 +412,8 @@ export function SettingsView({ vehicles, selectedVehicleId }: SettingsViewProps)
           </form>
         </div>
       </div>
+
+      {!IS_STATIC_DEMO && <TimeZoneCard />}
 
       {/* Location Privacy & Data Retention */}
       <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 space-y-4">
