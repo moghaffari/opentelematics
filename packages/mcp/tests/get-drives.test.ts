@@ -118,6 +118,75 @@ describe('get_drives', () => {
     for (const key of ['from_lat', 'from_lon', 'from_address']) expect(answer.items[0]).not.toHaveProperty(key);
   });
 
+  it('does not leak coordinates when a hidden-place point rounds outside the geofence boundary', async () => {
+    await f.storage.upsertGeofence({
+      id: 'hidden-edge',
+      name: 'Secret Edge',
+      aiName: 'Dr Smith',
+      hiddenFromAi: true,
+      latitude: 52.52005,
+      longitude: 13.405,
+      radiusM: 50,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    // Raw point is ~44.6 m from center (inside), while round(52.520451, 4) = 52.5205 (~50.04 m, outside).
+    await f.storage.upsertDrive(
+      drive(VOLVO_ID, Date.UTC(2026, 5, 10, 6), {
+        startLatitude: 52.520451,
+        startLongitude: 13.405,
+        endLatitude: 52.520451,
+        endLongitude: 13.405,
+        notes: 'Visit to Dr Smith',
+      }),
+    );
+    const answer = await run(f, { car: 'Blue EX40', from: '2026-06-10', to: '2026-06-10' }, [
+      'read:location',
+      'read:notes',
+    ]);
+    expect(answer.items[0]).toMatchObject({
+      from_place: 'unnamed place',
+      to_place: 'unnamed place',
+      notes: 'Visit to unnamed place',
+    });
+    for (const key of ['from_lat', 'from_lon', 'to_lat', 'to_lon', 'from_address', 'to_address']) {
+      expect(answer.items[0]).not.toHaveProperty(key);
+    }
+  });
+
+  it('computes avg_wh_per_km only from drives with energy data and returns null when none have it', async () => {
+    await f.storage.upsertDrive(
+      drive(VOLVO_ID, Date.UTC(2026, 5, 10, 6), {
+        distanceKm: 40,
+        energyUsedKwh: null,
+        efficiencyWhPerKm: null,
+        reconstructed: true,
+      }),
+    );
+    const onlyNull = await run(f, { car: 'Blue EX40', from: '2026-06-10', to: '2026-06-10' });
+    expect(onlyNull.totals).toEqual({
+      drives: 1,
+      distance_km: 40,
+      energy_kwh: 0,
+      avg_wh_per_km: null,
+    });
+
+    await f.storage.upsertDrive(
+      drive(VOLVO_ID, Date.UTC(2026, 5, 10, 9), {
+        distanceKm: 10,
+        energyUsedKwh: 2,
+        efficiencyWhPerKm: 200,
+      }),
+    );
+    const mixed = await run(f, { car: 'Blue EX40', from: '2026-06-10', to: '2026-06-10' });
+    expect(mixed.totals).toEqual({
+      drives: 2,
+      distance_km: 50,
+      energy_kwh: 2,
+      avg_wh_per_km: 200,
+    });
+  });
+
   it('hides hidden place names, AI-renamed place names and car ids inside notes', async () => {
     await f.storage.upsertDrive(
       drive(TESLA_ID, Date.UTC(2026, 5, 10, 6), {

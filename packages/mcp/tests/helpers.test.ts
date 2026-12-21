@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Geofence, Vehicle } from '@opentelematics/core';
+import { maskPlaceNames } from '../src/places.js';
 import {
   ToolError,
   aiSafeVehicleName,
@@ -149,6 +150,13 @@ describe('places', () => {
     const big = place('big', 'City', { radiusM: 5000 });
     const home = place('home', 'Home', { hiddenFromAi: true });
     expect(placeForPoint(52.52, 13.405, [big, home])).toBe('unnamed place');
+  });
+
+  it('masks both name and aiName for hidden places', () => {
+    const clinic = place('clinic', '123 Clinic Rd', { aiName: 'Dr Smith', hiddenFromAi: true });
+    expect(maskPlaceNames('Stop at 123 Clinic Rd to see Dr Smith', [clinic])).toBe(
+      'Stop at unnamed place to see unnamed place',
+    );
   });
 });
 

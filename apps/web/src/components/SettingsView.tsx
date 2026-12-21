@@ -534,7 +534,8 @@ export function SettingsView({ vehicles, selectedVehicleId, onOpenAiSetup }: Set
               Personal Access Tokens (Read-Only REST API)
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Generate scoped bearer tokens for Home Assistant, Grafana, or custom scripts. Strictly read-only (GET endpoints only). AI assistants get their own tokens in the AI Assistants card below.
+              Generate scoped bearer tokens for Home Assistant, Grafana, or custom scripts. Strictly read-only (GET endpoints only).
+              {!IS_STATIC_DEMO && ' AI assistants get their own tokens in the AI Assistants card below.'}
             </p>
           </div>
           <button

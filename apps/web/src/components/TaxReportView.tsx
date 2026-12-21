@@ -164,10 +164,12 @@ export function TaxReportView({ vehicle }: TaxReportViewProps) {
                 <span>Actual Tax-Relevant Cost</span>
               </div>
               <div className="text-2xl font-bold text-emerald-400 tracking-tight">
-                {mixedCurrencies && report.summary.businessActualCostByCurrency
-                  ? report.summary.businessActualCostByCurrency
-                      .map((t) => formatCurrency(t.cost, t.currency))
-                      .join(' · ')
+                {mixedCurrencies
+                  ? (report.summary.businessActualCostByCurrency?.length ?? 0) > 0
+                    ? report.summary.businessActualCostByCurrency!
+                        .map((t) => formatCurrency(t.cost, t.currency))
+                        .join(' · ')
+                    : '—'
                   : formatCurrency(report.summary.businessActualCost, report.currency)}
               </div>
               <div className="text-[11px] text-zinc-400">Deductible / reimbursable energy</div>

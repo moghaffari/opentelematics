@@ -58,6 +58,7 @@ function PlaceAiControls({ place, onSaved }: { place: Geofence; onSaved: (g: Geo
         <input
           type="checkbox"
           checked={hidden}
+          disabled={busy}
           onChange={(e) => void save({ hiddenFromAi: e.target.checked })}
         />
         <EyeOff className="w-3.5 h-3.5" aria-hidden />
