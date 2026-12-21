@@ -458,6 +458,37 @@ describe('@opentelematics/server API', () => {
     driver.close();
   });
 
+  it('rejects oversized request bodies before reading them, with larger limits only for receipts and CSV import', async () => {
+    const { app, driver } = await createTestHarness();
+    const post = (path: string, body: string, method = 'POST') =>
+      app.request(path, { method, headers: { 'Content-Type': 'application/json' }, body });
+
+    const bigLogin = await post('/api/auth/login', JSON.stringify({ email: 'a@example.com', password: 'x', pad: 'x'.repeat(100_000) }));
+    expect(bigLogin.status).toBe(413);
+    expect(((await bigLogin.json()) as { error: string }).error).toBe('PAYLOAD_TOO_LARGE');
+    expect((await post('/api/auth/setup', 'x'.repeat(100_000))).status).toBe(413);
+
+    // A receipt and a CSV file fit in their own routes (which then ask for a login), but not without end.
+    expect((await post('/api/charges/c1', JSON.stringify({ receiptData: 'x'.repeat(3_000_000) }), 'PATCH')).status).toBe(401);
+    expect((await post('/api/charges/c1', 'x'.repeat(5_000_000), 'PATCH')).status).toBe(413);
+    expect((await post('/api/import/csv', JSON.stringify({ csv: 'x'.repeat(5_000_000) }))).status).toBe(401);
+    expect((await post('/api/import/csv', 'x'.repeat(20_000_000))).status).toBe(413);
+    driver.close();
+  });
+
+  it('refuses login emails longer than an email address can be', async () => {
+    const { app, driver } = await createTestHarness();
+    const res = await app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `${'a'.repeat(250)}@example.com`, password: 'wrongpassword' }),
+    });
+    expect(res.status).toBe(400);
+    const keys = await driver.query<{ bucket_key: string }>('SELECT bucket_key FROM rate_limits');
+    expect(keys.some((k) => k.bucket_key.startsWith('login-email:'))).toBe(false);
+    driver.close();
+  });
+
   it('sets security headers and enforces sliding-window 429 rate limiting on auth login', async () => {
     const { app, driver } = await createTestHarness({
       demoMode: false,
@@ -1387,6 +1418,50 @@ describe('@opentelematics/server API', () => {
     expect(await syncRes.json()).toMatchObject({ ok: true, vehiclesSynced: 1 });
 
     driver.close();
+  });
+
+  it('refuses OAuth sign-in when the provider has not verified the email, even if it is allowed', async () => {
+    const driver = new NodeSqliteSqlDriver(':memory:');
+    await runMigrations(driver);
+    const storage = new SqliteStorageAdapter(driver);
+    const providers = new ProviderRegistry();
+    const simulator = new SimulatorProvider({ initialNowMs: 1_750_000_000_000 });
+    providers.register(simulator);
+    const identityProviders = new IdentityProviderRegistry();
+    identityProviders.register({
+      id: 'google',
+      displayName: 'Google',
+      protocol: 'oidc',
+      buildAuthorizeUrl(state, redirectUri) {
+        return `https://accounts.google.com/o/oauth2/v2/auth?state=${encodeURIComponent(state)}&redirect_uri=${encodeURIComponent(redirectUri)}`;
+      },
+      async exchangeCode() {
+        return { providerId: 'google', subject: 'goog-unverified', email: 'allowed@example.com', emailVerified: false };
+      },
+    });
+    const app = createApp({
+      storage,
+      providers,
+      identityProviders,
+      costGovernor: new CostGovernor(),
+      encryptionKey: TEST_ENC_KEY,
+      sessionSecret: TEST_SESS_SECRET,
+      demoMode: false,
+      simulator,
+      runtime: 'test',
+      allowedOAuthEmails: ['allowed@example.com'],
+    });
+
+    const start = await app.request('/api/auth/oauth/google/start');
+    const cookie = (start.headers.get('Set-Cookie') ?? '').split(';')[0]!;
+    const state = new URL(start.headers.get('Location')!).searchParams.get('state')!;
+    const res = await app.request(`/api/auth/oauth/google/callback?code=abc&state=${encodeURIComponent(state)}`, {
+      headers: { Cookie: cookie },
+    });
+
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toBe('EMAIL_NOT_VERIFIED');
+    expect(await storage.getUserByProviderSubject('google', 'goog-unverified')).toBeNull();
   });
 
   it('WP-17 security regression suite: persistent rate limit across createApp, OAuth self-reg block, JWT logout revocation, TOTP replay, CSV formula escape, receipt magic bytes, SSRF, and PAT isolation', async () => {

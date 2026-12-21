@@ -1,4 +1,5 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import {
   errorForLog,
@@ -116,6 +117,7 @@ import {
 } from './poller.js';
 import {
   CsvLimitError,
+  MAX_CSV_BYTES,
   formatDriveGpx,
   parseImportedCharges,
   parseImportedDrives,
@@ -177,6 +179,13 @@ const ALLOWED_RECEIPT_MIMES: ReadonlySet<string> = new Set([
   'application/pdf',
 ]);
 const MAX_RECEIPT_DATA_BYTES = 2_800_000;
+/** Request body caps: small by default, larger only where a receipt or a CSV file travels. */
+const MAX_BODY_BYTES = 64 * 1024;
+const MAX_CHARGE_PATCH_BODY_BYTES = 4 * 1024 * 1024;
+// CSV travels as a JSON string, where escaped quotes can nearly double its size.
+const MAX_CSV_IMPORT_BODY_BYTES = 2 * MAX_CSV_BYTES + MAX_BODY_BYTES;
+/** Longest valid email address (RFC 5321 path limit). */
+const MAX_EMAIL_LENGTH = 254;
 const DATA_URI_RECEIPT_RE =
   /^data:(image\/(?:png|jpeg|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/;
 const TESLA_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
@@ -570,6 +579,27 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
 
     await next();
   };
+
+  // Cap every API body before a handler buffers it, signed in or not.
+  const tooLarge = (c: Context<AppEnv>) =>
+    c.json({ error: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' }, 413);
+  const limitFor = (method: string, path: string): number => {
+    if (method === 'PATCH' && /^\/api\/charges\/[^/]+$/.test(path)) return MAX_CHARGE_PATCH_BODY_BYTES;
+    if (method === 'POST' && path === '/api/import/csv') return MAX_CSV_IMPORT_BODY_BYTES;
+    return MAX_BODY_BYTES;
+  };
+  const limiters = new Map<number, MiddlewareHandler<AppEnv>>();
+  app.use('/api/*', (c, next) => {
+    // MCP reads its own body within MAX_MESSAGE_BYTES and answers in JSON-RPC.
+    if (c.req.path === MCP_PATH) return next();
+    const maxSize = limitFor(c.req.method, c.req.path);
+    let limiter = limiters.get(maxSize);
+    if (!limiter) {
+      limiter = bodyLimit({ maxSize, onError: tooLarge }) as MiddlewareHandler<AppEnv>;
+      limiters.set(maxSize, limiter);
+    }
+    return limiter(c, next);
+  });
 
   app.use('/api/auth/login', authRateLimiter);
   app.use('/api/auth/setup', authRateLimiter);
@@ -1061,7 +1091,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
 
     const email = body?.email?.trim().toLowerCase();
     const password = body?.password;
-    if (!email || !password || password.length > 256) {
+    if (!email || email.length > MAX_EMAIL_LENGTH || !password || password.length > 256) {
       return c.json({ error: 'INVALID_CREDENTIALS', message: 'Email and password are required' }, 400);
     }
 
@@ -1197,6 +1227,10 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
 
     const redirectUri = `${origin}/api/auth/oauth/${encodeURIComponent(providerId)}/callback`;
     const identity = await provider.exchangeCode(code, redirectUri);
+    // Fail closed: the email decides who may register, so only a provider-verified one counts.
+    if (identity.emailVerified !== true) {
+      return c.json({ error: 'EMAIL_NOT_VERIFIED', message: 'The sign-in provider has not verified this email' }, 403);
+    }
 
     // [HIGH-08] Disable silent cross-provider email linking: match strictly on (providerId, subject)
     let user = await deps.storage.getUserByProviderSubject(identity.providerId, identity.subject);

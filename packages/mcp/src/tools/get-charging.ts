@@ -74,7 +74,12 @@ export const getCharging: ToolDefinition = {
         const lat = round(s.latitude, 4);
         const lon = round(s.longitude, 4);
         // A hidden place's coordinates would give it away.
-        if (lat !== null && lon !== null && mayShareLocation(s.latitude, s.longitude, geofences, s.geofenceId)) {
+        if (
+          lat !== null &&
+          lon !== null &&
+          mayShareLocation(s.latitude, s.longitude, geofences, s.geofenceId) &&
+          mayShareLocation(lat, lon, geofences)
+        ) {
           Object.assign(out, { lat, lon });
         }
       }

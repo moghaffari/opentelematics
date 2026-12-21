@@ -180,6 +180,13 @@ describe('cleanText', () => {
     expect(cleanText('AC 11 KW DC 150 KW TESLA SUPERCHARGER')).toBe('AC 11 KW DC 150 KW TESLA SUPERCHARGER');
   });
 
+  it('hides grouped VINs written in lower or mixed case', () => {
+    for (const text of ['VIN 5yj ygdee0 rf000001 ok', 'car 5yj-ygdee0-rf000001', 'car 5Yj.yGdee0.Rf000001']) {
+      const out = cleanText(text) ?? '';
+      expect(out.toUpperCase().replace(/[^A-Z0-9]/g, ''), text).not.toContain('RF000001');
+    }
+  });
+
   it('cuts very long text early and still returns 200 characters', () => {
     expect(cleanText('ab '.repeat(500_000))).toHaveLength(200);
   });

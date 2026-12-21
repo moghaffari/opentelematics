@@ -124,19 +124,20 @@ describe('get_drives', () => {
       name: 'Secret Edge',
       aiName: 'Dr Smith',
       hiddenFromAi: true,
-      latitude: 52.52005,
-      longitude: 13.405,
+      latitude: 48.13705,
+      longitude: 11.575,
       radiusM: 50,
       createdAt: 1,
       updatedAt: 1,
     });
-    // Raw point is ~44.6 m from center (inside), while round(52.520451, 4) = 52.5205 (~50.04 m, outside).
+    // Away from the fixture's places. Raw point is ~44.6 m from center (inside), while
+    // round(48.137451, 4) = 48.1375 (~50.04 m, outside).
     await f.storage.upsertDrive(
       drive(VOLVO_ID, Date.UTC(2026, 5, 10, 6), {
-        startLatitude: 52.520451,
-        startLongitude: 13.405,
-        endLatitude: 52.520451,
-        endLongitude: 13.405,
+        startLatitude: 48.137451,
+        startLongitude: 11.575,
+        endLatitude: 48.137451,
+        endLongitude: 11.575,
         notes: 'Visit to Dr Smith',
       }),
     );
