@@ -558,6 +558,28 @@ export class SqliteStorageAdapter implements StorageAdapter {
       .filter((s): s is CanonicalSnapshot => s !== null);
   }
 
+  async listDailyRangeEstimates(
+    vehicleId: string,
+    query: { from: number; to: number },
+  ): Promise<Array<{ dayStartMs: number; estimatedFullRangeKm: number; samples: number }>> {
+    const rows = await this.driver.query<{ day: number; estimate: number; samples: number }>(
+      `SELECT CAST(timestamp / 86400000 AS INTEGER) AS day,
+              AVG(range_km * 100.0 / soc) AS estimate,
+              COUNT(*) AS samples
+         FROM snapshots
+        WHERE vehicle_id = ? AND timestamp >= ? AND timestamp <= ?
+          AND soc >= 20 AND range_km > 0
+        GROUP BY day
+        ORDER BY day ASC`,
+      [vehicleId, query.from, query.to],
+    );
+    return rows.map((row) => ({
+      dayStartMs: Number(row.day) * 86_400_000,
+      estimatedFullRangeKm: Math.round(Number(row.estimate) * 10) / 10,
+      samples: Number(row.samples),
+    }));
+  }
+
   async listSnapshotsBetween(
     vehicleId: string,
     fromIso: string | number,
