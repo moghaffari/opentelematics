@@ -91,8 +91,11 @@ export const getDrives: ToolDefinition = {
         const toLon = round(d.endLongitude, 4);
         if (fromLat !== null && fromLon !== null) Object.assign(out, { from_lat: fromLat, from_lon: fromLon });
         if (toLat !== null && toLon !== null) Object.assign(out, { to_lat: toLat, to_lon: toLon });
-        const fromAddress = safeAddress(d.startAddress, geofences);
-        const toAddress = safeAddress(d.endAddress, geofences);
+        const fromAddress = safeAddress(d.startAddress, geofences, {
+          lat: d.startLatitude,
+          lon: d.startLongitude,
+        });
+        const toAddress = safeAddress(d.endAddress, geofences, { lat: d.endLatitude, lon: d.endLongitude });
         if (fromAddress) out.from_address = fromAddress;
         if (toAddress) out.to_address = toAddress;
       }

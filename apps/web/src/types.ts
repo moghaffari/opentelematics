@@ -316,6 +316,8 @@ export interface TaxReportBusinessTrip {
   matchedCostPerKwh: number | null;
   costBasis: TripCostBasis;
   actualEnergyCost: number | null;
+  /** Older servers leave it out. */
+  currency?: string | null;
   notes: string | null;
   linkedChargeId?: string;
   linkedInvoiceNumber?: string;
@@ -325,6 +327,8 @@ export interface TaxReportSummary {
   businessDistanceKm: number;
   businessEnergyKwh: number;
   businessActualCost: number;
+  /** Older servers leave it out. */
+  businessActualCostByCurrency?: { currency: string; cost: number }[];
   businessDriveCount: number;
   privateDistanceKm: number;
   untaggedDistanceKm: number;

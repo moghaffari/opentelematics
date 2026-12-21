@@ -98,6 +98,8 @@ export interface TaxReportBusinessTrip {
   matchedCostPerKwh: number | null;
   costBasis: TripCostBasis;
   actualEnergyCost: number | null;
+  /** Currency of the charge the price came from; null when unpriced. */
+  currency: string | null;
   notes: string | null;
   linkedChargeId?: string;
   linkedInvoiceNumber?: string;
@@ -106,7 +108,10 @@ export interface TaxReportBusinessTrip {
 export interface TaxReportSummary {
   businessDistanceKm: number;
   businessEnergyKwh: number;
+  /** Sum of trip costs; mixes currencies when there are several. */
   businessActualCost: number;
+  /** Trip costs per currency, sorted by currency. */
+  businessActualCostByCurrency: { currency: string; cost: number }[];
   businessDriveCount: number;
   privateDistanceKm: number;
   untaggedDistanceKm: number;

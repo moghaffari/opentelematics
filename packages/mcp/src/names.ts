@@ -31,8 +31,10 @@ export function aiSafeVehicleNames(all: readonly Vehicle[]): Map<string, string>
   const taken: string[] = [];
   const ordered = [...all].sort(byAge);
   for (const v of ordered) {
-    if (!isUnsafe(v)) {
-      const name = cleanText(v.displayName) ?? '';
+    const cleaned = cleanText(v.displayName);
+    if (!isUnsafe(v) && cleaned) {
+      // Cleaning can make two stored names equal (ids become [id], long names are cut).
+      const name = uniqueVehicleName(cleaned, taken);
       names.set(v.id, name);
       taken.push(name);
     }
@@ -68,7 +70,9 @@ export function resolveCar(input: string | undefined, vehicles: readonly Vehicle
   const key = normalizeVehicleName(wanted);
   const match =
     vehicles.find((v) => normalizeVehicleName(names.get(v.id) ?? '') === key) ??
-    vehicles.find((v) => !isUnsafe(v) && normalizeVehicleName(v.displayName) === key);
+    vehicles.find(
+      (v) => !isUnsafe(v) && names.get(v.id) === cleanText(v.displayName) && normalizeVehicleName(v.displayName) === key,
+    );
   if (match) return match;
   const shown = (cleanText(wanted) ?? '').slice(0, 80);
   throw new ToolError(`No car called "${shown}". Cars: ${list || 'none'}`);

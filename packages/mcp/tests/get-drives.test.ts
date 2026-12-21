@@ -105,6 +105,15 @@ describe('get_drives', () => {
     expect(answer.items[0]).not.toHaveProperty('from_address');
   });
 
+  it('drops an imported address for a drive that starts in a hidden place', async () => {
+    await f.storage.upsertDrive(
+      drive(VOLVO_ID, Date.UTC(2026, 5, 10, 6), { startAddress: 'Zuhause Lindenweg 7' }),
+    );
+    const answer = await run(f, { car: 'Blue EX40', from: '2026-06-10', to: '2026-06-10' }, ['read:location']);
+    expect(answer.items[0]).not.toHaveProperty('from_address');
+    expect(answer.items[0]).toMatchObject({ to_address: 'Office' });
+  });
+
   it('filters by tag', async () => {
     await f.storage.upsertDrive(drive(TESLA_ID, Date.UTC(2026, 5, 2), { tag: 'business' }));
     await f.storage.upsertDrive(drive(TESLA_ID, Date.UTC(2026, 5, 3), { tag: 'private' }));

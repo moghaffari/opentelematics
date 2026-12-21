@@ -64,7 +64,11 @@ export const getCharging: ToolDefinition = {
         if (file) out.receipt_file = file;
       }
       if (withLocation) {
-        const address = safeAddress(s.address, geofences);
+        const address = safeAddress(s.address, geofences, {
+          geofenceId: s.geofenceId,
+          lat: s.latitude,
+          lon: s.longitude,
+        });
         if (address) out.address = address;
         const lat = round(s.latitude, 4);
         const lon = round(s.longitude, 4);

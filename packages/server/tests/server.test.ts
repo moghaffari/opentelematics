@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { seedDemoData } from '../src/demo-seed.js';
 import { computeTaxReport } from '../src/tax-report.js';
+import { formatTaxReportCsv } from '../src/csv.js';
 
 const TEST_ENC_KEY = 'test-encryption-key-32-bytes-minimum!!';
 const TEST_SESS_SECRET = 'test-session-secret-32-bytes-minimum!!';
@@ -2147,5 +2148,54 @@ describe('tax report', () => {
       { currency: 'CHF', chargedKwh: 40, cost: 20 },
       { currency: 'EUR', chargedKwh: 40, cost: 15.56 },
     ]);
+  });
+
+  it('prices each business trip in the currency of its charge', () => {
+    const charge = {
+      vehicleId: 'v',
+      endedAt: 2,
+      status: 'completed' as const,
+      maxPowerKw: 11,
+      chargerType: 'ac' as const,
+      durationSec: 3600,
+      tag: 'business' as const,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const trip = (id: string, startedAt: number) => ({
+      id,
+      vehicleId: 'v',
+      startedAt,
+      endedAt: startedAt + 1,
+      status: 'completed' as const,
+      distanceKm: 10,
+      durationSec: 600,
+      energyUsedKwh: 3,
+      tag: 'business' as const,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const report = computeTaxReport(
+      'v',
+      [trip('before', 0), trip('after-eur', 50), trip('after-chf', 150)],
+      [
+        { ...charge, id: 'c1', startedAt: 1, energyAddedKwh: 30, cost: 10, currency: 'eur' },
+        { ...charge, id: 'c2', startedAt: 100, energyAddedKwh: 40, cost: 20, currency: 'CHF' },
+      ],
+    );
+    expect(report.businessTrips.map((t) => [t.driveId, t.currency, t.actualEnergyCost])).toEqual([
+      ['after-chf', 'CHF', 1.5],
+      ['after-eur', 'EUR', 1],
+      ['before', 'EUR', 1],
+    ]);
+    expect(report.summary.businessActualCostByCurrency).toEqual([
+      { currency: 'CHF', cost: 1.5 },
+      { currency: 'EUR', cost: 2 },
+    ]);
+    expect(report.chargingCostByCurrency.map((t) => t.currency)).toEqual(['CHF', 'EUR']);
+    const csvLine = formatTaxReportCsv(report)
+      .split('\n')
+      .find((line) => line.startsWith('after-chf'));
+    expect(csvLine).toContain(',CHF,');
   });
 });

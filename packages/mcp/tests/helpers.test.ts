@@ -78,6 +78,16 @@ describe('aiSafeVehicleName', () => {
   });
 });
 
+describe('aiSafeVehicleName after cleaning', () => {
+  it('keeps names unique when cleaning makes two names equal', () => {
+    const a = car('a', 'Car 11111111-1111-4111-8111-111111111111', { externalId: 'x1', vin: null });
+    const b = car('b', 'Car 22222222-2222-4222-8222-222222222222', { externalId: 'x2', vin: null, createdAt: 2 });
+    const names = [aiSafeVehicleName(a, [a, b]), aiSafeVehicleName(b, [a, b])];
+    expect(new Set(names).size).toBe(2);
+    expect(resolveCar(names[1], [a, b]).id).toBe('b');
+  });
+});
+
 describe('resolveCar', () => {
   const a = car('a', 'Blue Thunder');
   const b = car('b', 'Tesla 1492931234567890', { createdAt: 2 });
@@ -146,6 +156,12 @@ describe('cleanText', () => {
 
   it('hides UUID-shaped ids typed into text', () => {
     expect(cleanText('see 7C1E3F0A-1b2c-4d5e-8f90-a1b2c3d4e5f6 now')).toBe('see [id] now');
+  });
+
+  it('hides VINs in lower case, with a prefix, or split by a zero-width space', () => {
+    for (const text of ['my car 5yj3e1ea7jf000316', 'VIN5YJ3E1EA7JF000316', '5YJ3E1EA\u200B7JF000316']) {
+      expect(cleanText(text), text).not.toMatch(/5yj3e1ea7jf000316/i);
+    }
   });
 
   it('hides VINs and returns null for empty text', () => {

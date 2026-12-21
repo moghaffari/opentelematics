@@ -3,6 +3,17 @@ import { cleanText } from './text.js';
 
 export const UNNAMED_PLACE = 'unnamed place';
 
+/** True when the point lies inside a place hidden from AI. */
+export function isInHiddenPlace(
+  lat: number | null | undefined,
+  lon: number | null | undefined,
+  geofences: readonly Geofence[],
+): boolean {
+  if (typeof lat !== 'number' || typeof lon !== 'number') return false;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+  return findMatchingGeofence(lat, lon, geofences.filter((g) => g.hiddenFromAi)) !== null;
+}
+
 /** The place's name for AI answers. Hidden places are "unnamed place". */
 export function placeName(geofence: Geofence | null | undefined): string {
   if (!geofence || geofence.hiddenFromAi) return UNNAMED_PLACE;
@@ -18,8 +29,7 @@ export function placeForPoint(
   if (typeof lat !== 'number' || typeof lon !== 'number') return UNNAMED_PLACE;
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return UNNAMED_PLACE;
   // A point inside any hidden place stays unnamed, even inside a bigger visible place.
-  const hidden = geofences.filter((g) => g.hiddenFromAi);
-  if (findMatchingGeofence(lat, lon, hidden)) return UNNAMED_PLACE;
+  if (isInHiddenPlace(lat, lon, geofences)) return UNNAMED_PLACE;
   return placeName(findMatchingGeofence(lat, lon, geofences));
 }
 
@@ -30,9 +40,14 @@ export function placeForPoint(
 export function safeAddress(
   address: string | null | undefined,
   geofences: readonly Geofence[],
+  at: { geofenceId?: string | null; lat?: number | null; lon?: number | null } = {},
 ): string | null {
   const text = cleanText(address);
   if (!text) return null;
+  // Addresses are copies of place names taken earlier, so a text match alone misses
+  // renamed or imported names: a session in a hidden place never shows its address.
+  if (at.geofenceId && geofences.some((g) => g.id === at.geofenceId && g.hiddenFromAi)) return null;
+  if (isInHiddenPlace(at.lat, at.lon, geofences)) return null;
   const lower = text.toLowerCase();
   for (const g of geofences) {
     if (!g.hiddenFromAi) continue;
@@ -53,8 +68,6 @@ export function placeForSession(
 ): string {
   const saved = geofenceId ? geofences.find((g) => g.id === geofenceId) : undefined;
   if (!saved) return placeForPoint(lat, lon, geofences);
-  if (typeof lat === 'number' && typeof lon === 'number' && Number.isFinite(lat) && Number.isFinite(lon)) {
-    if (findMatchingGeofence(lat, lon, geofences.filter((g) => g.hiddenFromAi))) return UNNAMED_PLACE;
-  }
+  if (isInHiddenPlace(lat, lon, geofences)) return UNNAMED_PLACE;
   return placeName(saved);
 }

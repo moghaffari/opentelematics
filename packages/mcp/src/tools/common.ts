@@ -96,7 +96,7 @@ export const sum = (values: readonly (number | null | undefined)[]): number =>
 
 /** A currency code for grouping; null when the session has none. */
 export function currencyOf(currency: string | null | undefined): string | null {
-  const code = cleanText(currency)?.toUpperCase().slice(0, 10);
+  const code = cleanText(currency?.toUpperCase())?.slice(0, 10);
   return code || null;
 }
 

@@ -88,6 +88,27 @@ describe('get_charging', () => {
     expect(JSON.stringify(answer)).not.toContain('Musterstr');
   });
 
+  it('drops the address of a session in a hidden place even when the place was renamed', async () => {
+    await f.storage.upsertChargeSession(
+      charge(TESLA_ID, Date.UTC(2026, 5, 11, 20), {
+        latitude: HOME.lat,
+        longitude: HOME.lon,
+        geofenceId: HOME_ID,
+        address: 'Old name Lindenweg 7',
+      }),
+    );
+    await f.storage.upsertChargeSession(
+      charge(TESLA_ID, Date.UTC(2026, 5, 12, 20), {
+        latitude: null,
+        longitude: null,
+        geofenceId: HOME_ID,
+        address: 'Old name Lindenweg 7',
+      }),
+    );
+    const answer = await run(f, { car: 'Tesla Model Y' }, ['read:location']);
+    expect(JSON.stringify(answer)).not.toContain('Lindenweg');
+  });
+
   it('shows a normal address with read:location and no coordinates without it', async () => {
     await f.storage.upsertChargeSession(
       charge(TESLA_ID, Date.UTC(2026, 5, 11, 20), { address: 'Hauptstr. 1, Berlin' }),
