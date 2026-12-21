@@ -21,6 +21,7 @@ import type {
   MaintenanceRecord,
   MfaEnrollResponse,
   MfaVerifyResponse,
+  McpConfig,
   PersonalAccessTokenMeta,
   PollVehicleResult,
   PollingChoice,
@@ -407,6 +408,8 @@ export const api = {
     longitude: number;
     radiusM: number;
     tariffId?: string | null;
+    aiName?: string | null;
+    hiddenFromAi?: boolean;
   }) =>
     request<{ geofence: Geofence }>('/api/geofences', {
       method: 'POST',
@@ -493,7 +496,12 @@ export const api = {
   // Personal Access Tokens (Read-Only REST API)
   listApiTokens: () => request<{ tokens: PersonalAccessTokenMeta[] }>('/api/tokens'),
 
-  createApiToken: (payload: { name: string; scopes?: string[]; expiresInDays?: number | null }) =>
+  createApiToken: (payload: {
+    name: string;
+    kind?: 'api' | 'ai';
+    scopes?: string[];
+    expiresInDays?: number | null;
+  }) =>
     request<{ token: PersonalAccessTokenMeta; rawToken: string }>('/api/tokens', {
       method: 'POST',
       body: payload,
@@ -509,6 +517,11 @@ export const api = {
     downloadFile('/api/openapi.json', 'opentelematics-openapi.json'),
 
   // Time zone (owner only)
+  getMcpConfig: () => request<{ config: McpConfig }>('/api/mcp/config'),
+
+  setMcpConfig: (patch: Partial<McpConfig>) =>
+    request<{ config: McpConfig }>('/api/mcp/config', { method: 'PATCH', body: patch }),
+
   getTimeZone: () => request<{ timeZone: string }>('/api/settings/time-zone'),
 
   setTimeZone: (timeZone: string) =>

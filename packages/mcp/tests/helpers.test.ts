@@ -66,6 +66,11 @@ describe('aiSafeVehicleName', () => {
     expect(aiSafeVehicleName(other, [other])).toBe('Tesla Model Y');
   });
 
+  it('replaces a name with a VIN split by a soft hyphen', () => {
+    const v = car('v1', 'My 5YJYGDEE\u00AD0RF000009', { vin: null, externalId: 'x1' });
+    expect(aiSafeVehicleName(v, [v])).toBe('Tesla Model Y');
+  });
+
   it('keeps a plain name', () => {
     const v = car('v1', 'Blue Thunder');
     expect(aiSafeVehicleName(v, [v])).toBe('Blue Thunder');
@@ -152,6 +157,23 @@ describe('cleanText', () => {
     const out = cleanText('a\nb\u0007' + 'x'.repeat(300));
     expect(out).toHaveLength(200);
     expect(out).not.toMatch(/[\n\u0007]/);
+  });
+
+  it('hides VINs split by a soft hyphen, written in full-width letters, or grouped with spaces or dashes', () => {
+    for (const text of [
+      'car 5YJYGDEE\u00AD0RF000001',
+      'car ５ＹＪＹＧＤＥＥ０ＲＦ０００００１',
+      'VIN 5YJ YGDEE0 RF000001 ok',
+      'car 5YJYGDEE0-RF000001',
+    ]) {
+      const out = cleanText(text) ?? '';
+      expect(out.replace(/[^A-Z0-9]/g, ''), text).not.toContain('RF000001');
+    }
+    expect(cleanText('AC 11 KW DC 150 KW TESLA SUPERCHARGER')).toBe('AC 11 KW DC 150 KW TESLA SUPERCHARGER');
+  });
+
+  it('cuts very long text early and still returns 200 characters', () => {
+    expect(cleanText('ab '.repeat(500_000))).toHaveLength(200);
   });
 
   it('hides UUID-shaped ids typed into text', () => {

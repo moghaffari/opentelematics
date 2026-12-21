@@ -53,6 +53,8 @@ export function parseLimit(value: unknown): number {
 
 export interface CarAndRange {
   vehicle: Vehicle;
+  /** Every car, for scrubbing their ids out of free text. */
+  vehicles: Vehicle[];
   name: string;
   from: string;
   to: string;
@@ -79,13 +81,13 @@ export async function carAndRange(
 export async function carFromArgs(
   args: Record<string, unknown>,
   ctx: McpToolContext,
-): Promise<{ vehicle: Vehicle; name: string }> {
+): Promise<{ vehicle: Vehicle; name: string; vehicles: Vehicle[] }> {
   if (args.car !== undefined && typeof args.car !== 'string') {
     throw new ToolError('"car" must be a car name.');
   }
   const vehicles = await ctx.storage.listVehicles();
   const vehicle = resolveCar(args.car, vehicles);
-  return { vehicle, name: aiSafeVehicleNames(vehicles).get(vehicle.id) ?? '' };
+  return { vehicle, name: aiSafeVehicleNames(vehicles).get(vehicle.id) ?? '', vehicles };
 }
 
 export const sum = (values: readonly (number | null | undefined)[]): number =>

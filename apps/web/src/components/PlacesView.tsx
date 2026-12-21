@@ -1,9 +1,72 @@
 import { useEffect, useState } from 'react';
-import { Clock, DollarSign, MapPin, Plus, Sparkles, Star, Tag, Trash2 } from 'lucide-react';
+import { Bot, Clock, DollarSign, EyeOff, MapPin, Plus, Sparkles, Star, Tag, Trash2 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import type { AutoTagRule, Geofence, Tariff, TouSlot, Vehicle } from '../types';
 import { formatCurrency } from '../utils/format';
+import { IS_STATIC_DEMO } from '../utils/env';
 import { LeafletMap } from './LeafletMap';
+
+/** How a place appears in AI answers: its own AI name, or hidden as "unnamed place". */
+function PlaceAiControls({ place, onSaved }: { place: Geofence; onSaved: (g: Geofence) => void }) {
+  const [aiName, setAiName] = useState(place.aiName ?? '');
+  const [hidden, setHidden] = useState(place.hiddenFromAi === true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(next: { aiName?: string; hiddenFromAi?: boolean }) {
+    const wasHidden = hidden;
+    // Show the switch at once; put it back if the save fails.
+    if (next.hiddenFromAi !== undefined) setHidden(next.hiddenFromAi);
+    setBusy(true);
+    setError(null);
+    try {
+      const { geofence } = await api.createGeofence({
+        id: place.id,
+        name: place.name,
+        latitude: place.latitude,
+        longitude: place.longitude,
+        radiusM: place.radiusM,
+        tariffId: place.tariffId ?? null,
+        aiName: next.aiName ?? aiName,
+        hiddenFromAi: next.hiddenFromAi ?? hidden,
+      });
+      onSaved(geofence);
+    } catch (err) {
+      setHidden(wasHidden);
+      setError(err instanceof ApiError ? err.message : 'Could not save');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+      <Bot className="w-3.5 h-3.5 text-violet-400" aria-hidden />
+      <input
+        value={aiName}
+        onChange={(e) => setAiName(e.target.value)}
+        onBlur={() => {
+          if (aiName.trim() !== (place.aiName ?? '')) void save({ aiName });
+        }}
+        maxLength={80}
+        disabled={busy || hidden}
+        placeholder="Name for AI (optional)"
+        aria-label={`Name for AI assistants for ${place.name}`}
+        className="w-40 bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1 text-zinc-200 placeholder:text-zinc-600 disabled:opacity-50"
+      />
+      <label className="inline-flex items-center gap-1.5 text-zinc-400 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={hidden}
+          onChange={(e) => void save({ hiddenFromAi: e.target.checked })}
+        />
+        <EyeOff className="w-3.5 h-3.5" aria-hidden />
+        Hide from AI
+      </label>
+      {error && <span className="text-rose-400">{error}</span>}
+    </div>
+  );
+}
 
 interface PlacesViewProps {
   vehicle: Vehicle | null;
@@ -334,6 +397,14 @@ export function PlacesView({ vehicle }: PlacesViewProps) {
                     <div className="text-[11px] font-mono text-zinc-500">
                       {g.latitude.toFixed(4)}, {g.longitude.toFixed(4)} • {Math.round(g.radiusM)} m
                     </div>
+                    {!IS_STATIC_DEMO && (
+                      <PlaceAiControls
+                        place={g}
+                        onSaved={(saved) =>
+                          setGeofences((all) => all.map((x) => (x.id === saved.id ? saved : x)))
+                        }
+                      />
+                    )}
                   </div>
                   <button
                     type="button"

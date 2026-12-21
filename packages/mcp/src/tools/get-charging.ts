@@ -1,7 +1,7 @@
 import type { ChargeSession } from '@opentelematics/core';
 import { formatWhen } from '../dates.js';
-import { placeForSession, safeAddress } from '../places.js';
-import { cleanText } from '../text.js';
+import { mayShareLocation, placeForSession, safeAddress } from '../places.js';
+import { makeTextScrubber } from '../safe-text.js';
 import {
   CAR_PROPERTY,
   DATA_NOT_INSTRUCTIONS,
@@ -41,6 +41,7 @@ export const getCharging: ToolDefinition = {
     const withLocation = hasScope(ctx, 'read:location');
     const withNotes = hasScope(ctx, 'read:notes');
     const withReceipts = hasScope(ctx, 'read:receipts');
+    const scrub = makeTextScrubber(range.vehicles, geofences);
 
     const item = (s: ChargeSession): Record<string, unknown> => {
       const out: Record<string, unknown> = {
@@ -54,12 +55,12 @@ export const getCharging: ToolDefinition = {
         tag: (DRIVE_TAGS as readonly string[]).includes(s.tag) ? s.tag : 'untagged',
       };
       if (withNotes) {
-        const notes = cleanText(s.notes);
+        const notes = scrub(s.notes);
         if (notes) out.notes = notes;
       }
       if (withReceipts) {
-        const invoice = cleanText(s.invoiceNumber);
-        const file = cleanText(s.receiptFilename);
+        const invoice = scrub(s.invoiceNumber);
+        const file = scrub(s.receiptFilename);
         if (invoice) out.invoice_number = invoice;
         if (file) out.receipt_file = file;
       }
@@ -72,7 +73,10 @@ export const getCharging: ToolDefinition = {
         if (address) out.address = address;
         const lat = round(s.latitude, 4);
         const lon = round(s.longitude, 4);
-        if (lat !== null && lon !== null) Object.assign(out, { lat, lon });
+        // A hidden place's coordinates would give it away.
+        if (lat !== null && lon !== null && mayShareLocation(s.latitude, s.longitude, geofences, s.geofenceId)) {
+          Object.assign(out, { lat, lon });
+        }
       }
       return out;
     };

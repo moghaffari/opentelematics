@@ -85,7 +85,12 @@ describe('get_drives', () => {
 
   it('adds notes with read:notes and coordinates and addresses with read:location', async () => {
     await f.storage.upsertDrive(
-      drive(VOLVO_ID, Date.UTC(2026, 5, 10, 6), { notes: 'Client\nvisit', startLatitude: 52.5200049 }),
+      drive(VOLVO_ID, Date.UTC(2026, 5, 10, 6), {
+        notes: 'Client\nvisit',
+        startLatitude: 48.1371549,
+        startLongitude: 11.576124,
+        startAddress: 'Marienplatz 1, München',
+      }),
     );
     const answer = await run(f, { car: 'Blue EX40', from: '2026-06-10', to: '2026-06-10' }, [
       'read:notes',
@@ -95,14 +100,31 @@ describe('get_drives', () => {
     expect(answer.items[0]).toMatchObject({
       start: '2026-06-10T08:00+02:00',
       notes: 'Client visit',
-      from_lat: 52.52,
-      from_lon: 13.405,
+      from_lat: 48.1372,
+      from_lon: 11.5761,
+      from_address: 'Marienplatz 1, München',
       to_lat: 52.5,
       to_lon: 13.3,
-      to_address: 'Office',
+      // The stored address is the place's own name; it has an AI name, so that is shown.
+      to_address: 'Work',
     });
-    // The start address is the hidden place's name, so it stays out.
-    expect(answer.items[0]).not.toHaveProperty('from_address');
+  });
+
+  it('gives no coordinates or address for a drive that starts in a hidden place', async () => {
+    await f.storage.upsertDrive(drive(VOLVO_ID, Date.UTC(2026, 5, 10, 6)));
+    const answer = await run(f, { car: 'Blue EX40', from: '2026-06-10', to: '2026-06-10' }, ['read:location']);
+    expect(answer.items[0]).toMatchObject({ from_place: 'unnamed place', to_lat: 52.5 });
+    for (const key of ['from_lat', 'from_lon', 'from_address']) expect(answer.items[0]).not.toHaveProperty(key);
+  });
+
+  it('hides hidden place names, AI-renamed place names and car ids inside notes', async () => {
+    await f.storage.upsertDrive(
+      drive(TESLA_ID, Date.UTC(2026, 5, 10, 6), {
+        notes: 'From home – musterstr. 5 to Office, car 1492931234567890',
+      }),
+    );
+    const answer = await run(f, { car: 'Tesla Model Y', from: '2026-06-10', to: '2026-06-10' }, ['read:notes']);
+    expect(answer.items[0]?.notes).toBe('From unnamed place to Work, car [id]');
   });
 
   it('drops an imported address for a drive that starts in a hidden place', async () => {
@@ -111,7 +133,7 @@ describe('get_drives', () => {
     );
     const answer = await run(f, { car: 'Blue EX40', from: '2026-06-10', to: '2026-06-10' }, ['read:location']);
     expect(answer.items[0]).not.toHaveProperty('from_address');
-    expect(answer.items[0]).toMatchObject({ to_address: 'Office' });
+    expect(answer.items[0]).toMatchObject({ to_address: 'Work' });
   });
 
   it('filters by tag', async () => {

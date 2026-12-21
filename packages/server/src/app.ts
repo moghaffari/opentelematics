@@ -3354,9 +3354,25 @@ function validateOnboardingRedirectUri(
       radiusM?: number;
       tariffId?: string | null;
       category?: string;
+      aiName?: unknown;
+      hiddenFromAi?: unknown;
     } | null;
 
     const name = body?.name?.trim();
+    if (
+      (body?.aiName !== undefined &&
+        body.aiName !== null &&
+        (typeof body.aiName !== 'string' || body.aiName.trim().length > 80)) ||
+      (body?.hiddenFromAi !== undefined && typeof body.hiddenFromAi !== 'boolean')
+    ) {
+      return c.json(
+        {
+          error: 'INVALID_GEOFENCE',
+          message: 'aiName must be text of at most 80 characters, and hiddenFromAi true or false',
+        },
+        400,
+      );
+    }
     if (
       !name ||
       typeof body?.latitude !== 'number' ||
@@ -3377,14 +3393,26 @@ function validateOnboardingRedirectUri(
     }
 
     const now = nowFn();
+    const id = body.id?.trim() || crypto.randomUUID();
+    // Edits that leave the AI fields out keep them, so an edit never un-hides a place.
+    const existing = body.id?.trim()
+      ? (await deps.storage.listGeofences()).find((g) => g.id === id)
+      : undefined;
+    const aiName =
+      body.aiName === undefined
+        ? (existing?.aiName ?? null)
+        : (typeof body.aiName === 'string' && body.aiName.trim()) || null;
     const geofence: Geofence = {
-      id: body.id?.trim() || crypto.randomUUID(),
+      id,
       name,
       latitude: body.latitude,
       longitude: body.longitude,
       radiusM: body.radiusM,
       tariffId: body.tariffId ?? null,
-      createdAt: now,
+      aiName,
+      hiddenFromAi:
+        typeof body.hiddenFromAi === 'boolean' ? body.hiddenFromAi : (existing?.hiddenFromAi ?? false),
+      createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
 
@@ -3884,15 +3912,19 @@ function validateOnboardingRedirectUri(
 
   app.post('/api/tokens', requireAuthorized(['owner']), async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
-      name?: string;
-      scopes?: string[];
-      expiresInDays?: number | null;
+      name?: unknown;
+      scopes?: unknown;
+      expiresInDays?: unknown;
       kind?: unknown;
     } | null;
 
-    const name = body?.name?.trim();
-    if (!name) {
-      return c.json({ error: 'INVALID_TOKEN_NAME', message: 'Token name is required' }, 400);
+    // The name is written into every audit row of an AI token's tool calls, so it is short.
+    const name = typeof body?.name === 'string' ? body.name.trim() : '';
+    if (!name || name.length > 80) {
+      return c.json(
+        { error: 'INVALID_TOKEN_NAME', message: 'Token name is required, at most 80 characters' },
+        400,
+      );
     }
 
     if (body?.kind !== undefined && body.kind !== 'api' && body.kind !== 'ai') {
@@ -3915,8 +3947,8 @@ function validateOnboardingRedirectUri(
     if (body?.expiresInDays !== undefined && body.expiresInDays !== null) {
       if (
         typeof body.expiresInDays !== 'number' ||
-        !Number.isFinite(body.expiresInDays) ||
-        body.expiresInDays <= 0 ||
+        !Number.isInteger(body.expiresInDays) ||
+        body.expiresInDays < 1 ||
         body.expiresInDays > MAX_PAT_TTL_DAYS
       ) {
         return c.json(
@@ -3933,10 +3965,17 @@ function validateOnboardingRedirectUri(
     const allowedScopes = kind === 'ai' ? AI_SCOPE_SET : VALID_PAT_SCOPE_SET;
     let scopes: string[];
     if (body?.scopes !== undefined) {
-      if (!Array.isArray(body.scopes) || body.scopes.length === 0) {
-        return c.json({ error: 'INVALID_SCOPE', message: 'scopes must be a non-empty array' }, 400);
+      if (
+        !Array.isArray(body.scopes) ||
+        body.scopes.length === 0 ||
+        !body.scopes.every((s): s is string => typeof s === 'string')
+      ) {
+        return c.json(
+          { error: 'INVALID_SCOPE', message: 'scopes must be a non-empty array of strings' },
+          400,
+        );
       }
-      const normalized = [...new Set(body.scopes.map(String))];
+      const normalized = [...new Set(body.scopes)];
       const invalid = normalized.filter((s) => !allowedScopes.has(s));
       if (invalid.length > 0) {
         return c.json(

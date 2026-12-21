@@ -10,7 +10,7 @@
 
 ## Implementation Status
 
-Checked against the code on 2026-12-20. IDs refer to the feature tables in §6. "Shipped" means the feature is built in and covered by tests or a manual check with simulated cars; the real-car exit criteria in §11 are tracked separately.
+Checked against the code on 2026-12-21. IDs refer to the feature tables in §6. "Shipped" means the feature is built in and covered by tests or a manual check with simulated cars; the real-car exit criteria in §11 are tracked separately.
 
 ### Shipped
 
@@ -23,7 +23,7 @@ Checked against the code on 2026-12-20. IDs refer to the feature tables in §6. 
 | API budget | BG-1 metering, BG-2 forecast, BG-3 polling profiles and custom intervals, BG-4 slow-down and hard cap |
 | API | DI-1 REST API with OpenAPI spec and access tokens |
 | Security | SE-1 sign-in with mandatory MFA, SE-2 encrypted tokens, SE-4 location privacy, SE-5 audit log |
-| Beyond the original plan | Auto-tagging rules, maintenance tracker and running costs, expiring share links, year in review, weekly and monthly digests, vehicle names and colors |
+| Beyond the original plan | AI assistants over MCP (read-only tools, AI tokens with sharing switches, per-place AI names, time zone setting), auto-tagging rules, maintenance tracker and running costs, expiring share links, year in review, weekly and monthly digests, vehicle names and colors |
 
 ### Partly done
 

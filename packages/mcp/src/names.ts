@@ -13,8 +13,13 @@ function containsId(name: string, id: string | null | undefined): boolean {
 }
 
 function isUnsafe(v: Vehicle): boolean {
+  // cleanText normalises and strips invisible characters first, so a VIN split by a soft
+  // hyphen or written in full-width letters still counts.
+  const cleaned = cleanText(v.displayName) ?? '';
   return (
     containsVin(v.displayName) ||
+    cleaned.includes('[VIN]') ||
+    cleaned.includes('[id]') ||
     containsId(v.displayName, v.vin) ||
     containsId(v.displayName, v.externalId) ||
     containsId(v.displayName, v.id)

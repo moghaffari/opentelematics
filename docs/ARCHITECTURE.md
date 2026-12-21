@@ -38,6 +38,7 @@
 │   │   │   ├── security/crypto.ts
 │   │   │   └── index.ts
 │   │   └── tests/
+│   ├── mcp/                     # @opentelematics/mcp (read-only AI tools + JSON-RPC handler, no runtime deps but core)
 │   └── storage/                 # @opentelematics/storage (SQLite / D1 / DO-SQLite)
 │       ├── src/
 │       │   ├── driver.ts        # SqlDriver, D1SqlDriver, DoSqliteSqlDriver

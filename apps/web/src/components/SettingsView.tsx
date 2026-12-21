@@ -24,14 +24,17 @@ import type {
 } from '../types';
 import { formatDateShort, formatDateTime } from '../utils/format';
 import { IS_STATIC_DEMO } from '../utils/env';
+import { AiAssistantsCard } from './AiAssistantsCard';
 import { TimeZoneCard } from './TimeZoneCard';
 
 interface SettingsViewProps {
   vehicles: Vehicle[];
   selectedVehicleId: string | null;
+  /** Opens the AI assistant setup page. */
+  onOpenAiSetup?: () => void;
 }
 
-export function SettingsView({ vehicles, selectedVehicleId }: SettingsViewProps) {
+export function SettingsView({ vehicles, selectedVehicleId, onOpenAiSetup }: SettingsViewProps) {
   const [backupBusy, setBackupBusy] = useState(false);
 
   // CSV Importer state
@@ -531,7 +534,7 @@ export function SettingsView({ vehicles, selectedVehicleId }: SettingsViewProps)
               Personal Access Tokens (Read-Only REST API)
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Generate scoped bearer tokens for Home Assistant, Grafana, or custom scripts. Strictly read-only (GET endpoints only).
+              Generate scoped bearer tokens for Home Assistant, Grafana, or custom scripts. Strictly read-only (GET endpoints only). AI assistants get their own tokens in the AI Assistants card below.
             </p>
           </div>
           <button
@@ -559,6 +562,7 @@ export function SettingsView({ vehicles, selectedVehicleId }: SettingsViewProps)
             value={tokenName}
             onChange={(e) => setTokenName(e.target.value)}
             placeholder="Token label (e.g., Home Assistant)"
+            maxLength={80}
             className="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500"
           />
           <input
@@ -615,6 +619,7 @@ export function SettingsView({ vehicles, selectedVehicleId }: SettingsViewProps)
               <thead>
                 <tr className="border-b border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-500">
                   <th className="py-2.5 px-3 font-medium">Name</th>
+                  <th className="py-2.5 px-3 font-medium">Type</th>
                   <th className="py-2.5 px-3 font-medium">Prefix</th>
                   <th className="py-2.5 px-3 font-medium">Created</th>
                   <th className="py-2.5 px-3 font-medium">Last Used</th>
@@ -630,6 +635,23 @@ export function SettingsView({ vehicles, selectedVehicleId }: SettingsViewProps)
                     <tr key={t.id} className="hover:bg-zinc-800/30 transition">
                       <td className="py-2.5 px-3 font-medium text-zinc-200 whitespace-nowrap">
                         {t.name}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {t.kind === 'ai' ? (
+                          <span
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30"
+                            title={t.scopes.join(', ')}
+                          >
+                            AI assistant
+                          </span>
+                        ) : (
+                          <span
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 border border-zinc-700"
+                            title={t.scopes.join(', ')}
+                          >
+                            API
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 font-mono text-zinc-400 whitespace-nowrap">
                         {t.tokenPrefix}…
@@ -674,6 +696,13 @@ export function SettingsView({ vehicles, selectedVehicleId }: SettingsViewProps)
           </div>
         )}
       </div>
+
+      {!IS_STATIC_DEMO && (
+        <AiAssistantsCard
+          onTokenCreated={(token) => setTokens((prev) => [token, ...prev])}
+          onOpenSetup={onOpenAiSetup}
+        />
+      )}
 
       {/* Persistent Security Audit Log */}
       <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl overflow-hidden">

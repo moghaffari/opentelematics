@@ -33,9 +33,42 @@ export function placeForPoint(
   return placeName(findMatchingGeofence(lat, lon, geofences));
 }
 
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
- * A stored street address for `read:location` answers. Null when it holds a
- * hidden place's name, because the poller copies place names into addresses.
+ * Replaces a place's own name inside free text: a hidden place's name becomes
+ * "unnamed place", and a place with an AI name shows that instead. Owners type place
+ * names into notes and the poller copies them into addresses.
+ */
+export function maskPlaceNames(text: string, geofences: readonly Geofence[]): string {
+  let out = text;
+  // Longest names first, so "Home Garage" is replaced before "Home".
+  const named = geofences
+    .filter((g) => g.hiddenFromAi || cleanText(g.aiName))
+    .map((g) => ({ name: cleanText(g.name), with: g.hiddenFromAi ? UNNAMED_PLACE : cleanText(g.aiName)! }))
+    .filter((g): g is { name: string; with: string } => !!g.name && g.name.length >= 3)
+    .sort((a, b) => b.name.length - a.name.length);
+  for (const g of named) {
+    out = out.replace(new RegExp(escapeRegExp(g.name), 'gi'), g.with);
+  }
+  return out;
+}
+
+/** Coordinates may be shared unless the point is in a hidden place (or its saved place is hidden). */
+export function mayShareLocation(
+  lat: number | null | undefined,
+  lon: number | null | undefined,
+  geofences: readonly Geofence[],
+  geofenceId?: string | null,
+): boolean {
+  if (geofenceId && geofences.some((g) => g.id === geofenceId && g.hiddenFromAi)) return false;
+  return !isInHiddenPlace(lat, lon, geofences);
+}
+
+/**
+ * A stored street address for `read:location` answers. Null when the session lies in a
+ * hidden place or the address holds a hidden place's name; place names with an AI name
+ * are replaced by it, because the poller copies place names into addresses.
  */
 export function safeAddress(
   address: string | null | undefined,
@@ -46,8 +79,7 @@ export function safeAddress(
   if (!text) return null;
   // Addresses are copies of place names taken earlier, so a text match alone misses
   // renamed or imported names: a session in a hidden place never shows its address.
-  if (at.geofenceId && geofences.some((g) => g.id === at.geofenceId && g.hiddenFromAi)) return null;
-  if (isInHiddenPlace(at.lat, at.lon, geofences)) return null;
+  if (!mayShareLocation(at.lat, at.lon, geofences, at.geofenceId)) return null;
   const lower = text.toLowerCase();
   for (const g of geofences) {
     if (!g.hiddenFromAi) continue;
@@ -56,7 +88,7 @@ export function safeAddress(
       if (hidden && lower.includes(hidden)) return null;
     }
   }
-  return text;
+  return maskPlaceNames(text, geofences);
 }
 
 /** A session's place: its saved place, unless the point lies in a hidden one. */

@@ -1,5 +1,6 @@
 import {
   BatteryCharging,
+  Bot,
   Bell,
   Database,
   DollarSign,
@@ -49,12 +50,16 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Gauge }[] = [
   { id: 'budget', label: 'API Budget', icon: DollarSign },
   { id: 'onboarding', label: 'Tesla Setup', icon: KeyRound },
   { id: 'volvo-onboarding', label: 'Volvo Setup', icon: KeyRound },
+  { id: 'ai-setup', label: 'AI Assistants', icon: Bot },
   { id: 'settings', label: 'Data & Security', icon: Database },
 ];
 
 /** The public demo cannot connect a real car, so it must not ask visitors for API credentials. */
 const VISIBLE_NAV_ITEMS = IS_STATIC_DEMO
-  ? NAV_ITEMS.filter((item) => item.id !== 'onboarding' && item.id !== 'volvo-onboarding')
+  ? NAV_ITEMS.filter(
+      (item) =>
+        item.id !== 'onboarding' && item.id !== 'volvo-onboarding' && item.id !== 'ai-setup',
+    )
   : NAV_ITEMS;
 
 export function Sidebar({

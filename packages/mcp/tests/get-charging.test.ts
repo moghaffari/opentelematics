@@ -83,8 +83,9 @@ describe('get_charging', () => {
       }),
     );
     const answer = await run(f, { car: 'Tesla Model Y' }, ['read:location']);
-    expect(answer.items[0]).toMatchObject({ place: 'unnamed place', lat: 52.52, lon: 13.405 });
-    expect(answer.items[0]).not.toHaveProperty('address');
+    expect(answer.items[0]).toMatchObject({ place: 'unnamed place' });
+    // A hidden place's coordinates would give the place away, so they stay out too.
+    for (const key of ['address', 'lat', 'lon']) expect(answer.items[0]).not.toHaveProperty(key);
     expect(JSON.stringify(answer)).not.toContain('Musterstr');
   });
 
@@ -107,6 +108,26 @@ describe('get_charging', () => {
     );
     const answer = await run(f, { car: 'Tesla Model Y' }, ['read:location']);
     expect(JSON.stringify(answer)).not.toContain('Lindenweg');
+  });
+
+  it('replaces the real name of a place that has an AI name inside the address', async () => {
+    await f.storage.upsertChargeSession(
+      charge(TESLA_ID, Date.UTC(2026, 5, 11, 20), { address: 'Office · Berlin' }),
+    );
+    const answer = await run(f, { car: 'Tesla Model Y' }, ['read:location']);
+    expect(answer.items[0]).toMatchObject({ place: 'Work', address: 'Work · Berlin' });
+  });
+
+  it('hides hidden place names in receipt file names and invoice numbers', async () => {
+    await f.storage.upsertChargeSession(
+      charge(TESLA_ID, Date.UTC(2026, 5, 11, 20), {
+        receiptFilename: 'Home – Musterstr. 5 receipt.pdf',
+        invoiceNumber: 'INV Home – Musterstr. 5',
+      }),
+    );
+    const json = JSON.stringify(await run(f, { car: 'Tesla Model Y' }, ['read:receipts']));
+    expect(json).not.toContain('Musterstr');
+    expect(json).toContain('unnamed place receipt.pdf');
   });
 
   it('shows a normal address with read:location and no coordinates without it', async () => {

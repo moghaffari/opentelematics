@@ -518,6 +518,10 @@ export interface Geofence {
   longitude: number;
   radiusM: number;
   tariffId?: string | null;
+  /** Name shown to AI assistants instead of `name`. */
+  aiName?: string | null;
+  /** AI answers say "unnamed place" here. */
+  hiddenFromAi?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -681,12 +685,22 @@ export interface PersonalAccessTokenMeta {
   id: string;
   userId: string;
   name: string;
+  /** 'ai' tokens work only on the MCP endpoint. Older servers leave it out. */
+  kind?: 'api' | 'ai';
   tokenPrefix: string;
   scopes: string[];
   lastUsedAt: number | null;
   expiresAt: number | null;
   createdAt: number;
   revokedAt: number | null;
+}
+
+export interface McpConfig {
+  enabled: boolean;
+  /** Tool calls per AI token per minute. */
+  perMinute: number;
+  /** Tool calls per AI token per day. */
+  perDay: number;
 }
 
 export interface PrivacyConfig {
@@ -905,4 +919,5 @@ export type NavTab =
   | 'budget'
   | 'onboarding'
   | 'volvo-onboarding'
+  | 'ai-setup'
   | 'settings';
