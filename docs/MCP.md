@@ -22,7 +22,8 @@ The design and the reasons behind it are in [MCP_DESIGN.md](./MCP_DESIGN.md).
   A car whose name contains its VIN or an ID is shown as "make model", for example "Tesla Model Y".
 - **Places, not coordinates.** By default an assistant sees your place names ("Home", "Office"), not GPS coordinates or street addresses.
   - Place names are your own text and often hold an address. Under **Places & Tariffs**, give each place an **AI name**, or tick **Hide from AI** to turn it into "unnamed place".
-  - A hidden place's stored address is never shown, even with location sharing on.
+  - Even with location sharing on, a hidden place's address and coordinates are never shown. The drive or charging session still appears, as "unnamed place".
+  - Inside addresses, notes, invoice numbers and receipt file names, a hidden place's name becomes "unnamed place", and a place with an AI name shows the AI name. Your cars' VINs and IDs are removed from that text too.
 - **Sharing switches.** Each AI token has four switches, all off by default:
 
 | Switch | Adds |

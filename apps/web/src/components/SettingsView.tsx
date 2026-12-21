@@ -562,6 +562,7 @@ export function SettingsView({ vehicles, selectedVehicleId, onOpenAiSetup }: Set
             value={tokenName}
             onChange={(e) => setTokenName(e.target.value)}
             placeholder="Token label (e.g., Home Assistant)"
+            maxLength={80}
             className="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500"
           />
           <input

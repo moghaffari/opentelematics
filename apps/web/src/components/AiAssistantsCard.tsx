@@ -287,6 +287,8 @@ export function AiAssistantsCard({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Token label (e.g., Claude Desktop)"
+            aria-label="Token label"
+            maxLength={80}
             className="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-violet-500"
           />
           <label className="inline-flex items-center gap-2 text-[11px] text-zinc-400">

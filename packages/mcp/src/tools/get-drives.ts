@@ -1,8 +1,8 @@
 import type { Drive, DriveTag } from '@opentelematics/core';
 import { formatWhen } from '../dates.js';
 import { ToolError } from '../errors.js';
-import { placeForPoint, safeAddress } from '../places.js';
-import { cleanText } from '../text.js';
+import { mayShareLocation, placeForPoint, safeAddress } from '../places.js';
+import { makeTextScrubber } from '../safe-text.js';
 import {
   CAR_PROPERTY,
   DATA_NOT_INSTRUCTIONS,
@@ -63,6 +63,7 @@ export const getDrives: ToolDefinition = {
     const energy = sum(drives.map((d) => d.energyUsedKwh));
     const withLocation = hasScope(ctx, 'read:location');
     const withNotes = hasScope(ctx, 'read:notes');
+    const scrub = makeTextScrubber(range.vehicles, geofences);
 
     const item = (d: Drive): Record<string, unknown> => {
       const out: Record<string, unknown> = {
@@ -81,16 +82,21 @@ export const getDrives: ToolDefinition = {
         tag: (DRIVE_TAGS as readonly string[]).includes(d.tag) ? d.tag : 'untagged',
       };
       if (withNotes) {
-        const notes = cleanText(d.notes);
+        const notes = scrub(d.notes);
         if (notes) out.notes = notes;
       }
       if (withLocation) {
+        // A hidden place's coordinates would give it away, so its end of the drive has none.
         const fromLat = round(d.startLatitude, 4);
         const fromLon = round(d.startLongitude, 4);
         const toLat = round(d.endLatitude, 4);
         const toLon = round(d.endLongitude, 4);
-        if (fromLat !== null && fromLon !== null) Object.assign(out, { from_lat: fromLat, from_lon: fromLon });
-        if (toLat !== null && toLon !== null) Object.assign(out, { to_lat: toLat, to_lon: toLon });
+        if (fromLat !== null && fromLon !== null && mayShareLocation(fromLat, fromLon, geofences)) {
+          Object.assign(out, { from_lat: fromLat, from_lon: fromLon });
+        }
+        if (toLat !== null && toLon !== null && mayShareLocation(toLat, toLon, geofences)) {
+          Object.assign(out, { to_lat: toLat, to_lon: toLon });
+        }
         const fromAddress = safeAddress(d.startAddress, geofences, {
           lat: d.startLatitude,
           lon: d.startLongitude,

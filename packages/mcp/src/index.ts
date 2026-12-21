@@ -7,3 +7,4 @@ export * from './places.js';
 export * from './text.js';
 export * from './tools/index.js';
 export * from './jsonrpc.js';
+export * from './safe-text.js';

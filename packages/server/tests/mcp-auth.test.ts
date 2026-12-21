@@ -250,3 +250,23 @@ describe('time zone', () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe('token input checks', () => {
+  it('refuses bad names, scopes and expiry with 400, not 500', async () => {
+    const { createToken } = await harness();
+    const ai = { kind: 'ai', scopes: ['read:vehicles'] };
+    for (const body of [
+      { ...ai, name: 123 },
+      { ...ai, name: 'x'.repeat(81) },
+      { ...ai, name: '   ' },
+      { name: 'ok', kind: 'ai', scopes: [{ toString: 1 }] },
+      { name: 'ok', kind: 'ai', scopes: 'read:vehicles' },
+      { ...ai, name: 'ok', expiresInDays: 0.5 },
+      { ...ai, name: 'ok', expiresInDays: '30' },
+    ]) {
+      const res = await createToken(body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await createToken({ ...ai, name: 'x'.repeat(80), expiresInDays: 30 })).status).toBe(201);
+  });
+});
