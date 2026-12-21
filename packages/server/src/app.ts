@@ -122,6 +122,15 @@ import {
 } from './portability.js';
 import { computeTaxReport } from './tax-report.js';
 import {
+  MAX_MESSAGE_BYTES,
+  SUPPORTED_PROTOCOL_VERSIONS,
+  handleMcpMessage,
+  errorBody,
+  isToolCall,
+  requestId,
+  type McpReadPort,
+} from '@opentelematics/mcp';
+import {
   loadTeslaCredentialPayload,
   loadTeslaProviderFromStorage,
   syncTeslaSuperchargerReceipts,
@@ -202,9 +211,35 @@ export const AI_SHARING_SCOPES: readonly string[] = [
 const AI_SCOPE_SET = new Set([...AI_BASE_SCOPES, ...AI_SHARING_SCOPES]);
 const AI_TOKEN_DEFAULT_TTL_DAYS = 90;
 const MCP_PATH = '/api/mcp';
+const MCP_SERVER_VERSION = '0.1.0';
 // Valid 100k-iteration PBKDF2-SHA256 dummy hash to equalize login timing for unknown emails ([MED-08])
 const DUMMY_PBKDF2_HASH =
   'pbkdf2_sha256$100000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
+/** Reads a request body as text, or null once it passes `maxBytes` (without reading on). */
+async function readBodyWithin(req: Request, maxBytes: number): Promise<string | null> {
+  if (!req.body) return '';
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
 
 function isPatBlockedPath(path: string): boolean {
   return (
@@ -716,7 +751,8 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       }
 
       const isRealtimeTicketMint = method === 'POST' && path === '/api/realtime/ticket';
-      const isMcpCall = patKind === 'ai' && method === 'POST';
+      // The MCP route answers every method itself (405 for anything but POST).
+      const isMcpCall = patKind === 'ai' && isMcpPath;
       if (
         method !== 'GET' &&
         method !== 'HEAD' &&
@@ -4014,11 +4050,100 @@ function validateOnboardingRedirectUri(
     if (!config.enabled) {
       return c.json({ error: 'NOT_FOUND', message: 'Not found' }, 404);
     }
-    if (c.req.method === 'GET' || c.req.method === 'HEAD') {
+    if (c.get('authType') !== 'pat' || c.get('patKind') !== 'ai') {
+      return c.json(
+        { error: 'AI_TOKEN_REQUIRED', message: 'The MCP endpoint needs an AI assistant token' },
+        403,
+      );
+    }
+    if (c.req.method !== 'POST') {
       c.header('Allow', 'POST');
       return c.json({ error: 'METHOD_NOT_ALLOWED', message: 'Use POST for MCP requests' }, 405);
     }
-    return c.json({ error: 'NOT_IMPLEMENTED', message: 'The MCP endpoint is not ready yet' }, 501);
+
+    const version = c.req.header('mcp-protocol-version');
+    if (version !== undefined && !SUPPORTED_PROTOCOL_VERSIONS.includes(version)) {
+      return c.json(
+        { error: 'UNSUPPORTED_PROTOCOL_VERSION', message: 'Unsupported MCP-Protocol-Version' },
+        400,
+      );
+    }
+    // Browsers send Origin; a page on another site must not reach this endpoint.
+    const origin = c.req.header('origin');
+    if (origin !== undefined) {
+      const expected = publicOrigin ? new URL(publicOrigin).origin : new URL(c.req.url).origin;
+      if (origin !== expected) {
+        return c.json({ error: 'FORBIDDEN_ORIGIN', message: 'Origin not allowed' }, 403);
+      }
+    }
+    const tooLarge = () =>
+      c.body(errorBody(null, -32600, 'Request is larger than 64 KB'), 400, {
+        'Content-Type': 'application/json',
+      });
+    if (Number(c.req.header('content-length') ?? 0) > MAX_MESSAGE_BYTES) return tooLarge();
+    // Bodies without Content-Length are counted as they arrive, never read past the cap.
+    const raw = await readBodyWithin(c.req.raw, MAX_MESSAGE_BYTES);
+    if (raw === null) return tooLarge();
+    await ensureDemoSeeded();
+
+    const patId = c.get('patId') ?? '';
+    const now = nowFn();
+    if (isToolCall(raw)) {
+      const perMinute = await deps.storage.consumeRateLimit(
+        `mcp:min:${patId}`,
+        config.perMinute,
+        60_000,
+        now,
+      );
+      const limited = perMinute.allowed
+        ? await deps.storage.consumeRateLimit(`mcp:day:${patId}`, config.perDay, 86_400_000, now)
+        : perMinute;
+      if (!limited.allowed) {
+        const retryAfter = Math.max(1, limited.retryAfterSec);
+        // A JSON-RPC body, so the AI reads why and when to try again.
+        return c.body(
+          errorBody(
+            requestId(raw),
+            -32000,
+            `Rate limit reached for this AI token; try again in ${retryAfter} s`,
+          ),
+          429,
+          { 'Content-Type': 'application/json', 'Retry-After': String(retryAfter) },
+        );
+      }
+    }
+
+    // Only the read methods the tools need, so a tool cannot write even by mistake.
+    const s = deps.storage;
+    const storage: McpReadPort = {
+      listVehicles: () => s.listVehicles(),
+      getLatestSnapshot: (id) => s.getLatestSnapshot(id),
+      listDrives: (id, q) => s.listDrives(id, q),
+      listChargeSessions: (id, q) => s.listChargeSessions(id, q),
+      listParkingSessions: (id, q) => s.listParkingSessions(id, q),
+      listGeofences: () => s.listGeofences(),
+      listDailyRangeEstimates: (id, q) => s.listDailyRangeEstimates(id, q),
+    };
+    const result = await handleMcpMessage(
+      raw,
+      {
+        storage,
+        scopes: new Set(c.get('patScopes') ?? []),
+        timeZone: await loadTimeZone(deps.storage),
+        now,
+      },
+      { serverVersion: MCP_SERVER_VERSION },
+    );
+
+    if (result.toolCall) {
+      const { tool, car, from, to } = result.toolCall;
+      const parts = [tool];
+      if (car) parts.push(`car=${car}`);
+      if (from || to) parts.push(`${from ?? ''}..${to ?? ''}`);
+      await recordAudit(c, 'mcp.tool_call', `ai_token:${c.get('patName') ?? ''}`, parts.join(' '));
+    }
+    if (result.body === null) return c.body(null, 202);
+    return c.body(result.body, result.status, { 'Content-Type': 'application/json' });
   });
 
   // ---------------------------------------------------------------------------

@@ -4,7 +4,12 @@ import {
   type SessionPayload,
 } from '@opentelematics/core';
 import { WELL_KNOWN_PUBLIC_KEY_PATH } from '@opentelematics/provider-tesla';
-import type { D1DatabaseLike, D1PreparedStatementLike } from '@opentelematics/storage';
+import {
+  D1SqlDriver,
+  SqliteStorageAdapter,
+  type D1DatabaseLike,
+  type D1PreparedStatementLike,
+} from '@opentelematics/storage';
 import { NodeSqliteSqlDriver } from '@opentelematics/storage/node';
 import { describe, expect, it } from 'vitest';
 import worker, { type CloudflareEnv } from '../src/index.js';
@@ -308,6 +313,69 @@ describe('@opentelematics/cloudflare Worker', () => {
     );
     expect(res.status).toBe(410);
     expect(((await res.json()) as { message: string }).message).toContain('/api/events/ws');
+  });
+
+  it('answers MCP tools/list on the Workers runtime', async () => {
+    const { db, close } = createMockD1();
+    const env: CloudflareEnv = {
+      DB: db,
+      DEMO_MODE: 'false',
+      ENCRYPTION_KEY: TEST_ENC_KEY,
+      SESSION_SECRET: TEST_SESS_SECRET,
+    };
+    // The first request runs the migrations.
+    expect((await worker.fetch(new Request('https://ot.example/api/health'), env, dummyCtx)).status).toBe(200);
+
+    const storage = new SqliteStorageAdapter(new D1SqlDriver(db as unknown as D1DatabaseLike));
+    const now = Date.now();
+    await storage.setSetting('mcp.config', JSON.stringify({ enabled: true, perMinute: 30, perDay: 1000 }), now);
+    await storage.createUser({
+      id: 'user-1',
+      email: 'owner@example.com',
+      displayName: 'Owner',
+      role: 'owner',
+      authProvider: 'local',
+      authSubject: null,
+      mfaEnabled: false,
+      mfaSecretEncrypted: null,
+      mfaRecoveryHashesJson: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const pat = await generatePersonalAccessToken();
+    await storage.insertApiToken({
+      id: 'tok-ai',
+      userId: 'user-1',
+      name: 'assistant',
+      kind: 'ai',
+      tokenPrefix: pat.tokenPrefix,
+      tokenHash: pat.tokenHash,
+      scopes: ['read:vehicles', 'read:drives', 'read:charges', 'read:health', 'read:tax'],
+      lastUsedAt: null,
+      expiresAt: now + 86_400_000,
+      createdAt: now,
+      revokedAt: null,
+    });
+
+    const res = await worker.fetch(
+      new Request('https://ot.example/api/mcp', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${pat.rawToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      }),
+      env,
+      dummyCtx,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { result: { tools: { name: string }[] } };
+    expect(body.result.tools.map((t) => t.name)).toEqual([
+      'list_cars',
+      'get_drives',
+      'get_charging',
+      'get_battery',
+      'get_spending',
+    ]);
+    close();
   });
 
   it('routes /api/health, /.well-known public key, and falls back to env.ASSETS for SPA routes', async () => {

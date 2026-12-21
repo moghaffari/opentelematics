@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@opentelematics/core": "*",
+    "@opentelematics/mcp": "*",
     "@opentelematics/provider-simulator": "*",
     "@opentelematics/provider-tesla": "*",
     "@opentelematics/provider-volvo": "*",
@@ -21,5 +22,8 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3"
   }
 }
