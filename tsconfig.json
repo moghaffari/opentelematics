@@ -8,6 +8,7 @@
     { "path": "./packages/provider-volvo" },
     { "path": "./packages/provider-simulator" },
     { "path": "./packages/provider-conformance" },
+    { "path": "./packages/mcp" },
     { "path": "./packages/server" },
     { "path": "./apps/cloudflare" },
     { "path": "./apps/node" }

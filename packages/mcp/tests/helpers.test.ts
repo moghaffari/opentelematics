@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'vitest';
+import type { Geofence, Vehicle } from '@opentelematics/core';
+import {
+  ToolError,
+  aiSafeVehicleName,
+  cleanText,
+  formatWhen,
+  parseRange,
+  placeForPoint,
+  placeName,
+  resolveCar,
+  serializeAnswer,
+  type McpToolContext,
+} from '../src/index.js';
+
+function car(id: string, displayName: string, extra: Partial<Vehicle> = {}): Vehicle {
+  return {
+    id,
+    providerId: 'tesla-fleet',
+    externalId: '1492931234567890',
+    vin: '5YJYGDEE1MF000001',
+    displayName,
+    make: 'Tesla',
+    model: 'Model Y',
+    capabilities: [],
+    onlineState: 'online',
+    state: 'parked',
+    pollingProfile: 'frugal',
+    pollingEnabled: true,
+    createdAt: 1,
+    updatedAt: 1,
+    ...extra,
+  };
+}
+
+function place(id: string, name: string, extra: Partial<Geofence> = {}): Geofence {
+  return {
+    id,
+    name,
+    latitude: 52.52,
+    longitude: 13.405,
+    radiusM: 100,
+    createdAt: 1,
+    updatedAt: 1,
+    ...extra,
+  };
+}
+
+const ctx = (scopes: string[] = [], timeZone = 'Europe/Berlin'): McpToolContext => ({
+  storage: {} as McpToolContext['storage'],
+  scopes: new Set(scopes),
+  timeZone,
+  now: Date.UTC(2026, 11, 21),
+});
+
+describe('aiSafeVehicleName', () => {
+  it('replaces a name that contains the external id with make and model', () => {
+    const v = car('v1', 'Tesla 1492931234567890');
+    expect(aiSafeVehicleName(v, [v])).toBe('Tesla Model Y');
+  });
+
+  it('replaces a name that contains a VIN with make and model', () => {
+    const v = car('v1', 'My 5YJYGDEE1MF000001');
+    expect(aiSafeVehicleName(v, [v])).toBe('Tesla Model Y');
+    const other = car('v2', 'Car LRWYGCEK1NC000002', { vin: null, externalId: 'x' });
+    expect(aiSafeVehicleName(other, [other])).toBe('Tesla Model Y');
+  });
+
+  it('keeps a plain name', () => {
+    const v = car('v1', 'Blue Thunder');
+    expect(aiSafeVehicleName(v, [v])).toBe('Blue Thunder');
+  });
+
+  it('keeps safe names unique against the other cars', () => {
+    const a = car('a', 'Tesla Model Y');
+    const b = car('b', 'Tesla 1492931234567890', { externalId: '1492931234567890', createdAt: 2 });
+    expect(aiSafeVehicleName(b, [a, b])).toBe('Tesla Model Y (2)');
+  });
+});
+
+describe('resolveCar', () => {
+  const a = car('a', 'Blue Thunder');
+  const b = car('b', 'Tesla 1492931234567890', { createdAt: 2 });
+
+  it('finds a car by name, ignoring case and spaces', () => {
+    expect(resolveCar('  blue   THUNDER ', [a, b]).id).toBe('a');
+  });
+
+  it('finds a car by its safe name', () => {
+    expect(resolveCar('tesla model y', [a, b]).id).toBe('b');
+  });
+
+  it('uses the only car when no name is given', () => {
+    expect(resolveCar(undefined, [a]).id).toBe('a');
+  });
+
+  it('asks for a name when there are several cars', () => {
+    expect(() => resolveCar(undefined, [a, b])).toThrow(ToolError);
+    expect(() => resolveCar(undefined, [a, b])).toThrow('Several cars; name one: Blue Thunder, Tesla Model Y');
+  });
+
+  it('lists the cars when the name is unknown, without leaking ids', () => {
+    let message = '';
+    try {
+      resolveCar('Red', [a, b]);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toBe('No car called "Red". Cars: Blue Thunder, Tesla Model Y');
+  });
+});
+
+describe('places', () => {
+  it('uses the AI name when it is set', () => {
+    expect(placeName(place('g', 'Home', { aiName: 'House' }))).toBe('House');
+    expect(placeName(place('g', 'Home', { aiName: '  ' }))).toBe('Home');
+  });
+
+  it('says unnamed place for hidden or missing places', () => {
+    expect(placeName(place('g', 'Home – Musterstr. 5', { hiddenFromAi: true }))).toBe('unnamed place');
+    expect(placeName(null)).toBe('unnamed place');
+  });
+
+  it('names a point inside a place and the nearest one when they overlap', () => {
+    const big = place('big', 'City', { radiusM: 5000 });
+    const home = place('home', 'Home', { latitude: 52.5201, longitude: 13.4051 });
+    expect(placeForPoint(52.5201, 13.4051, [big, home])).toBe('Home');
+    expect(placeForPoint(52.53, 13.42, [big, home])).toBe('City');
+    expect(placeForPoint(48.1, 11.5, [big, home])).toBe('unnamed place');
+    expect(placeForPoint(null, undefined, [big, home])).toBe('unnamed place');
+  });
+
+  it('does not fall back to a bigger place when the point is in a hidden one', () => {
+    const big = place('big', 'City', { radiusM: 5000 });
+    const home = place('home', 'Home', { hiddenFromAi: true });
+    expect(placeForPoint(52.52, 13.405, [big, home])).toBe('unnamed place');
+  });
+});
+
+describe('cleanText', () => {
+  it('removes line breaks and control characters and cuts to 200 characters', () => {
+    const out = cleanText('a\nb\u0007' + 'x'.repeat(300));
+    expect(out).toHaveLength(200);
+    expect(out).not.toMatch(/[\n\u0007]/);
+  });
+
+  it('hides VINs and returns null for empty text', () => {
+    expect(cleanText('car 5YJYGDEE1MF000001 ok')).toBe('car [VIN] ok');
+    expect(cleanText(' \n ')).toBeNull();
+    expect(cleanText(null)).toBeNull();
+  });
+});
+
+describe('parseRange', () => {
+  it('turns inclusive local days into a millisecond range', () => {
+    expect(parseRange('2026-10-25', '2026-10-25', 'Europe/Berlin')).toEqual({
+      fromMs: Date.UTC(2026, 9, 24, 22),
+      toMs: Date.UTC(2026, 9, 25, 23) - 1,
+    });
+  });
+
+  it('allows 366 days and refuses more', () => {
+    expect(() => parseRange('2026-01-01', '2027-01-01', 'UTC')).not.toThrow();
+    expect(() => parseRange('2026-01-01', '2027-01-03', 'UTC')).toThrow(ToolError);
+  });
+
+  it('refuses bad formats, impossible days and reversed ranges', () => {
+    expect(() => parseRange('2026-1-01', '2026-01-02', 'UTC')).toThrow(ToolError);
+    expect(() => parseRange(20260101, '2026-01-02', 'UTC')).toThrow(ToolError);
+    expect(() => parseRange('2026-02-31', '2026-03-02', 'UTC')).toThrow(ToolError);
+    expect(() => parseRange('2026-03-02', '2026-03-01', 'UTC')).toThrow(ToolError);
+  });
+});
+
+describe('formatWhen', () => {
+  const ms = Date.UTC(2026, 6, 1, 6, 30);
+  it('gives the exact time with share:times', () => {
+    expect(formatWhen(ms, ctx(['share:times']))).toBe('2026-07-01T08:30+02:00');
+  });
+  it('gives the day and part of day without it', () => {
+    expect(formatWhen(ms, ctx())).toBe('2026-07-01 morning');
+  });
+});
+
+describe('serializeAnswer', () => {
+  it('keeps small answers as they are', () => {
+    expect(JSON.parse(serializeAnswer({ items: [1, 2], total_count: 2 }))).toEqual({
+      items: [1, 2],
+      total_count: 2,
+    });
+  });
+
+  it('drops items from the end to stay within 8 KB', () => {
+    const items = Array.from({ length: 500 }, (_, i) => ({ i, text: 'ü'.repeat(100) }));
+    const out = serializeAnswer({ total_count: 500, items });
+    expect(new TextEncoder().encode(out).length).toBeLessThanOrEqual(8192);
+    const parsed = JSON.parse(out) as { items: { i: number }[]; truncated: boolean };
+    expect(parsed.truncated).toBe(true);
+    expect(parsed.items.length).toBeGreaterThan(10);
+    expect(parsed.items[0]?.i).toBe(0);
+  });
+});

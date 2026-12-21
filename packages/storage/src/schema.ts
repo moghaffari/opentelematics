@@ -280,6 +280,8 @@ export const geofencesTable = sqliteTable('geofences', {
   longitude: real('longitude').notNull(),
   radiusM: real('radius_m').notNull(),
   tariffId: text('tariff_id').references(() => tariffsTable.id, { onDelete: 'set null' }),
+  aiName: text('ai_name'),
+  hiddenFromAi: integer('hidden_from_ai').notNull().default(0),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });

@@ -24,6 +24,7 @@ export default defineConfig({
         __dirname,
         'packages/provider-conformance/src/index.ts',
       ),
+      '@opentelematics/mcp': resolve(__dirname, 'packages/mcp/src/index.ts'),
       '@opentelematics/server': resolve(__dirname, 'packages/server/src/index.ts'),
     },
   },
