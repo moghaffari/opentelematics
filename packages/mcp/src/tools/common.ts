@@ -3,6 +3,7 @@ import type { McpToolContext } from '../context.js';
 import { parseRange } from '../dates.js';
 import { ToolError } from '../errors.js';
 import { aiSafeVehicleNames, resolveCar } from '../names.js';
+import { cleanText } from '../text.js';
 import type { JsonSchemaProperty } from './types.js';
 
 export const DATA_NOT_INSTRUCTIONS =
@@ -85,4 +86,49 @@ export async function carFromArgs(
   const vehicles = await ctx.storage.listVehicles();
   const vehicle = resolveCar(args.car, vehicles);
   return { vehicle, name: aiSafeVehicleNames(vehicles).get(vehicle.id) ?? '' };
+}
+
+export const sum = (values: readonly (number | null | undefined)[]): number =>
+  values.reduce<number>(
+    (total, v) => total + (typeof v === 'number' && Number.isFinite(v) ? v : 0),
+    0,
+  );
+
+/** A currency code for grouping; null when the session has none. */
+export function currencyOf(currency: string | null | undefined): string | null {
+  const code = cleanText(currency)?.toUpperCase().slice(0, 10);
+  return code || null;
+}
+
+export interface CurrencyTotal {
+  currency: string | null;
+  sessions: number;
+  energy_kwh: number | null;
+  cost: number | null;
+}
+
+/** Sums sessions per currency. Currencies are never added together. */
+export function totalsByCurrency(
+  sessions: readonly { currency?: string | null; cost?: number | null; energyAddedKwh: number }[],
+): CurrencyTotal[] {
+  const groups = new Map<string | null, { sessions: number; energy: number; cost: number; costed: boolean }>();
+  for (const s of sessions) {
+    const key = currencyOf(s.currency);
+    const g = groups.get(key) ?? { sessions: 0, energy: 0, cost: 0, costed: false };
+    g.sessions += 1;
+    g.energy += Number.isFinite(s.energyAddedKwh) ? s.energyAddedKwh : 0;
+    if (typeof s.cost === 'number' && Number.isFinite(s.cost)) {
+      g.cost += s.cost;
+      g.costed = true;
+    }
+    groups.set(key, g);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : a < b ? -1 : a > b ? 1 : 0))
+    .map(([currency, g]) => ({
+      currency,
+      sessions: g.sessions,
+      energy_kwh: round(g.energy, 1),
+      cost: g.costed ? round(g.cost, 2) : null,
+    }));
 }

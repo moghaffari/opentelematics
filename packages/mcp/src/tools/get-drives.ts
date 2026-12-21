@@ -13,6 +13,7 @@ import {
   hasScope,
   parseLimit,
   round,
+  sum,
 } from './common.js';
 import type { ToolDefinition } from './types.js';
 
@@ -25,9 +26,6 @@ function parseTag(value: unknown): DriveTag | undefined {
   }
   throw new ToolError('"tag" must be business, private or untagged.');
 }
-
-const sum = (values: (number | null | undefined)[]): number =>
-  values.reduce<number>((total, v) => total + (typeof v === 'number' && Number.isFinite(v) ? v : 0), 0);
 
 export const getDrives: ToolDefinition = {
   name: 'get_drives',

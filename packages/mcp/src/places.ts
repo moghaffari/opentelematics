@@ -43,3 +43,18 @@ export function safeAddress(
   }
   return text;
 }
+
+/** A session's place: its saved place, unless the point lies in a hidden one. */
+export function placeForSession(
+  geofenceId: string | null | undefined,
+  lat: number | null | undefined,
+  lon: number | null | undefined,
+  geofences: readonly Geofence[],
+): string {
+  const saved = geofenceId ? geofences.find((g) => g.id === geofenceId) : undefined;
+  if (!saved) return placeForPoint(lat, lon, geofences);
+  if (typeof lat === 'number' && typeof lon === 'number' && Number.isFinite(lat) && Number.isFinite(lon)) {
+    if (findMatchingGeofence(lat, lon, geofences.filter((g) => g.hiddenFromAi))) return UNNAMED_PLACE;
+  }
+  return placeName(saved);
+}
