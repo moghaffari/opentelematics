@@ -186,6 +186,18 @@ describe('get_charging', () => {
     ]);
   });
 
+  it('does not add up costs whose currency is unknown', async () => {
+    await f.storage.upsertChargeSession(charge(TESLA_ID, Date.UTC(2026, 5, 2), { cost: 10, currency: null }));
+    await f.storage.upsertChargeSession(charge(TESLA_ID, Date.UTC(2026, 5, 3), { cost: 5, currency: null }));
+    const answer = await run(f, { car: 'Tesla Model Y' });
+    expect(answer.totals_by_currency).toMatchObject([{ currency: null, sessions: 2, cost: null }]);
+  });
+
+  it('says when the times of a session are approximate', async () => {
+    await f.storage.upsertChargeSession(charge(TESLA_ID, Date.UTC(2026, 5, 2), { reconstructed: true }));
+    expect((await run(f, { car: 'Tesla Model Y' })).items[0]).toMatchObject({ times_approximate: true });
+  });
+
   it('returns empty totals for a car that never charged', async () => {
     const answer = await run(f, { car: 'New car' });
     expect(answer).toEqual({

@@ -131,7 +131,15 @@ export interface StorageAdapter {
   // Security Hardening (TOTP anti-replay, JWT revocation, persistent rate limiting)
   recordTotpStepIfNewer(userId: string, step: number, now?: number): Promise<boolean>;
   revokeSessionJti(jti: string, expiresAt: number, now?: number): Promise<void>;
-  isSessionJtiRevoked(jti: string, now?: number): Promise<boolean>;
+  /**
+   * Whether the session was signed out, by itself or, when `session` is given, because the
+   * user's MFA device was replaced after it was issued.
+   */
+  isSessionJtiRevoked(
+    jti: string,
+    now?: number,
+    session?: { userId: string; issuedAtSec: number },
+  ): Promise<boolean>;
   consumeRateLimit(
     key: string,
     maxAttempts: number,
@@ -167,6 +175,21 @@ export interface StorageAdapter {
       updatedAt?: number;
     },
   ): Promise<void>;
+  /** Stores a new MFA device without replacing the current one. */
+  setPendingMfa(
+    userId: string,
+    pending: { secretEncrypted: string; recoveryHashesJson: string },
+    now?: number,
+  ): Promise<void>;
+  /**
+   * Makes the pending MFA device the current one, if it is still `secretEncrypted`.
+   * With `signOutOthers`, sessions issued before `now` stop working.
+   */
+  confirmPendingMfa(
+    userId: string,
+    secretEncrypted: string,
+    options: { signOutOthers: boolean; now?: number },
+  ): Promise<boolean>;
   listUsers(): Promise<User[]>;
 
   // Settings

@@ -379,7 +379,9 @@ export function App() {
         {activeTab === 'tax-report' && <TaxReportView vehicle={selectedVehicle} />}
         {activeTab === 'health' && <HealthView vehicle={selectedVehicle} />}
         {activeTab === 'maintenance' && <MaintenanceView vehicle={selectedVehicle} />}
-        {activeTab === 'places' && <PlacesView vehicle={selectedVehicle} />}
+        {activeTab === 'places' && (
+          <PlacesView vehicle={selectedVehicle} isOwner={user.role === 'owner'} />
+        )}
         {activeTab === 'year-share' && <YearReviewView vehicle={selectedVehicle} />}
         {activeTab === 'alerts' && <AlertsView onAlertsChanged={loadUnackAlertsCount} />}
         {activeTab === 'budget' && (

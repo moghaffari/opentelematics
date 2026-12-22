@@ -37,6 +37,11 @@ describe('validateOutboundUrl (SSRF protection)', () => {
     'https://[fd12:3456::1]/hook',
     'https://[fe80::1]/hook',
     'https://[::ffff:127.0.0.1]/hook',
+    'https://192.0.0.1/hook',
+    'https://198.18.0.1/hook',
+    'https://198.19.255.1/hook',
+    'https://[100::1]/hook',
+    'https://[fec0::1]/hook',
   ])('blocks unsafe URL: %s', (badUrl) => {
     expect(() => validateOutboundUrl(badUrl)).toThrow();
   });

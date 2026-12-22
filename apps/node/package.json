@@ -12,7 +12,8 @@
     "@opentelematics/provider-tesla": "*",
     "@opentelematics/server": "*",
     "@opentelematics/storage": "*",
-    "hono": "^4.7.0"
+    "hono": "^4.7.0",
+    "undici": "^8.13.1"
   },
   "scripts": {
     "build": "tsc -b",

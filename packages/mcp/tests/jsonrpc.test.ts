@@ -167,4 +167,14 @@ describe('handleMcpMessage', () => {
     expect(isToolCall(rpc('tools/list'))).toBe(false);
     expect(isToolCall('{nope')).toBe(false);
   });
+
+  it('refuses request ids that are not whole numbers', async () => {
+    const res = await send('{"jsonrpc":"2.0","id":1.5,"method":"ping"}');
+    expect(res.status).toBe(400);
+  });
+
+  it('does not cut an emoji in half in the audit entry', async () => {
+    const res = await send(rpc('tools/call', { name: 'get_drives', arguments: { car: `${'x'.repeat(79)}🚗🚗` } }));
+    expect(res.toolCall?.car).toBe(`${'x'.repeat(79)}🚗`);
+  });
 });

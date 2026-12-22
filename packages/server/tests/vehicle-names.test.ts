@@ -90,6 +90,36 @@ describe('unique vehicle names', () => {
     expect(own.status).toBe(200);
   });
 
+  it('checks every field before the name, and accepts a name that has not changed', async () => {
+    const storage = await freshStorage();
+    const providers = new ProviderRegistry();
+    const simulator = new SimulatorProvider({ initialNowMs: 1_750_000_000_000 });
+    providers.register(simulator);
+    const app = createApp({
+      storage,
+      providers,
+      identityProviders: new IdentityProviderRegistry(),
+      costGovernor: new CostGovernor(),
+      encryptionKey: 'test-encryption-key-32-bytes-minimum!!',
+      sessionSecret: 'test-session-secret-32-bytes-minimum!!',
+      demoMode: true,
+      simulator,
+      runtime: 'test',
+    });
+    const login = await app.request('/api/auth/demo-login', { method: 'POST' });
+    const { token } = (await login.json()) as { token: string };
+    const owner = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    await app.request('/api/vehicles', { headers: owner });
+
+    const patch = async (body: unknown) =>
+      (await app.request('/api/vehicles/veh-sim-ex40', { method: 'PATCH', headers: owner, body: JSON.stringify(body) })).status;
+    expect(await patch({ displayName: 'model y long range', color: 42 })).toBe(400);
+
+    // A duplicate from before names had to be unique must not block other edits
+    await storage.renameVehicle('veh-sim-ex40', 'Model Y Long Range', 1);
+    expect(await patch({ displayName: 'Model Y Long Range', color: 'red' })).toBe(200);
+  });
+
   it('renames existing duplicates once', async () => {
     const storage = await freshStorage();
     await storage.upsertVehicle(car('b', 'Volvo EX40', 2));
@@ -98,7 +128,10 @@ describe('unique vehicle names', () => {
     expect(await ensureUniqueVehicleNames(storage, 10)).toBe(1);
     expect((await storage.getVehicle('a'))?.displayName).toBe('Volvo EX40');
     expect((await storage.getVehicle('b'))?.displayName).toBe('Volvo EX40 (2)');
+    // A duplicate added later is left alone
+    await storage.upsertVehicle(car('c', 'Volvo EX40', 3));
     expect(await ensureUniqueVehicleNames(storage, 20)).toBe(0);
+    expect((await storage.getVehicle('c'))?.displayName).toBe('Volvo EX40');
   });
 
   it('gives a new loader car a free name', async () => {

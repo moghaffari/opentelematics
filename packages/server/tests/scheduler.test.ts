@@ -190,6 +190,23 @@ describe.each([
     await t.run(45);
     const [rebuilt] = await t.storage.listDrives('v1');
     expect(rebuilt).toMatchObject({ distanceKm: 1, reconstructed: true });
+
+    const seen = await setup(overrides());
+    await seen.run(3);
+    await seen.drive(10);
+    await seen.run(10);
+    const [observed] = await seen.storage.listDrives('v1');
+    expect(observed).toMatchObject({ distanceKm: 10, reconstructed: false });
+  });
+
+  it('marks a charge rebuilt from battery readings', async () => {
+    const t = await setup(overrides());
+    t.car.online = 'online';
+    await t.run(25); // inside a quiet window
+    t.car.soc += 10;
+    await t.run(45);
+    const [charge] = await t.storage.listChargeSessions('v1');
+    expect(charge).toMatchObject({ status: 'completed', reconstructed: true });
   });
 
   it('keeps the full distance when the car drives off from sleep', async () => {

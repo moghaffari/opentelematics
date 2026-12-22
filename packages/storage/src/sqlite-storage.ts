@@ -185,6 +185,7 @@ function mapChargeRow(row: Record<string, unknown>): ChargeSession {
     receiptMimeType: (row.receipt_mime_type as string | null) ?? null,
     receiptData: (row.receipt_data as string | null) ?? null,
     solarSharePct: row.solar_share_pct != null ? Number(row.solar_share_pct) : null,
+    reconstructed: Number(row.reconstructed ?? 0) === 1,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -252,6 +253,8 @@ function mapUserRow(row: Record<string, unknown>): User {
     mfaSecretEncrypted: (row.mfa_secret_encrypted as string | null) ?? null,
     mfaRecoveryHashesJson: (row.mfa_recovery_hashes_json as string | null) ?? null,
     mfaLastTotpStep: row.mfa_last_totp_step != null ? Number(row.mfa_last_totp_step) : null,
+    mfaPendingSecretEncrypted: (row.mfa_pending_secret_encrypted as string | null) ?? null,
+    mfaPendingRecoveryHashesJson: (row.mfa_pending_recovery_hashes_json as string | null) ?? null,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -852,9 +855,9 @@ export class SqliteStorageAdapter implements StorageAdapter {
         start_soc, end_soc, energy_added_kwh, energy_used_kwh,
         max_power_kw, avg_power_kw, charger_type, duration_sec,
         cost, currency, tariff_name, tag, notes,
-        invoice_number, receipt_filename, receipt_mime_type, receipt_data, solar_share_pct,
+        invoice_number, receipt_filename, receipt_mime_type, receipt_data, solar_share_pct, reconstructed,
         created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         ended_at = excluded.ended_at,
         status = excluded.status,
@@ -880,6 +883,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
         receipt_mime_type = excluded.receipt_mime_type,
         receipt_data = excluded.receipt_data,
         solar_share_pct = excluded.solar_share_pct,
+        reconstructed = MAX(charge_sessions.reconstructed, excluded.reconstructed),
         updated_at = excluded.updated_at`,
       [
         s.id,
@@ -909,6 +913,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
         s.receiptMimeType ?? null,
         s.receiptData ?? null,
         s.solarSharePct ?? null,
+        s.reconstructed ? 1 : 0,
         s.createdAt,
         s.updatedAt,
       ],
@@ -952,7 +957,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
         start_soc, end_soc, energy_added_kwh, energy_used_kwh,
         max_power_kw, avg_power_kw, charger_type, duration_sec,
         cost, currency, tariff_name, tag, notes,
-        invoice_number, receipt_filename, receipt_mime_type, solar_share_pct,
+        invoice_number, receipt_filename, receipt_mime_type, solar_share_pct, reconstructed,
         created_at, updated_at
        FROM charge_sessions${buildWhere(clauses)} ORDER BY started_at DESC${tail}`,
       params,
@@ -1279,10 +1284,17 @@ export class SqliteStorageAdapter implements StorageAdapter {
     await this.driver.execute(`DELETE FROM revoked_tokens WHERE expires_at <= ?`, [now]);
   }
 
-  async isSessionJtiRevoked(jti: string, now: number = Date.now()): Promise<boolean> {
+  async isSessionJtiRevoked(
+    jti: string,
+    now: number = Date.now(),
+    session?: { userId: string; issuedAtSec: number },
+  ): Promise<boolean> {
     const rows = await this.driver.query<{ found: number }>(
-      `SELECT 1 AS found FROM revoked_tokens WHERE jti = ? AND expires_at > ? LIMIT 1`,
-      [jti, now],
+      `SELECT 1 AS found FROM revoked_tokens WHERE jti = ? AND expires_at > ?
+       UNION ALL
+       SELECT 1 AS found FROM users WHERE id = ? AND session_invalid_before > ?
+       LIMIT 1`,
+      [jti, now, session?.userId ?? null, (session?.issuedAtSec ?? 0) * 1000],
     );
     return rows.length > 0;
   }
@@ -1294,8 +1306,6 @@ export class SqliteStorageAdapter implements StorageAdapter {
     now: number = Date.now(),
   ): Promise<{ allowed: boolean; retryAfterSec: number }> {
     const nextResetAt = now + Math.max(1000, windowMs);
-    // Opportunistically purge expired rate limit buckets
-    await this.driver.execute(`DELETE FROM rate_limits WHERE reset_at <= ?`, [now]);
     await this.driver.execute(
       `INSERT INTO rate_limits (bucket_key, count, reset_at)
        VALUES (?, 1, ?)
@@ -1316,6 +1326,10 @@ export class SqliteStorageAdapter implements StorageAdapter {
 
     const count = Number(row.count);
     const resetAt = Number(row.reset_at);
+    // Purge expired buckets when a window opens, not on every request: each delete costs D1 quota
+    if (count === 1) {
+      await this.driver.execute(`DELETE FROM rate_limits WHERE reset_at <= ?`, [now]);
+    }
     if (count > maxAttempts) {
       return {
         allowed: false,
@@ -1524,6 +1538,42 @@ export class SqliteStorageAdapter implements StorageAdapter {
         userId,
       ],
     );
+  }
+
+  async setPendingMfa(
+    userId: string,
+    pending: { secretEncrypted: string; recoveryHashesJson: string },
+    now: number = Date.now(),
+  ): Promise<void> {
+    await this.driver.execute(
+      `UPDATE users
+       SET mfa_pending_secret_encrypted = ?, mfa_pending_recovery_hashes_json = ?, updated_at = ?
+       WHERE id = ?`,
+      [pending.secretEncrypted, pending.recoveryHashesJson, now, userId],
+    );
+  }
+
+  async confirmPendingMfa(
+    userId: string,
+    secretEncrypted: string,
+    options: { signOutOthers: boolean; now?: number },
+  ): Promise<boolean> {
+    const now = options.now ?? Date.now();
+    // Sessions carry their issue time in whole seconds
+    const invalidBefore = options.signOutOthers ? Math.floor(now / 1000) * 1000 : null;
+    const res = await this.driver.execute(
+      `UPDATE users
+       SET mfa_enabled = 1,
+           mfa_secret_encrypted = mfa_pending_secret_encrypted,
+           mfa_recovery_hashes_json = mfa_pending_recovery_hashes_json,
+           mfa_pending_secret_encrypted = NULL,
+           mfa_pending_recovery_hashes_json = NULL,
+           session_invalid_before = COALESCE(?, session_invalid_before),
+           updated_at = ?
+       WHERE id = ? AND mfa_pending_secret_encrypted = ?`,
+      [invalidBefore, now, userId, secretEncrypted],
+    );
+    return res.changes > 0;
   }
 
   async listUsers(): Promise<User[]> {

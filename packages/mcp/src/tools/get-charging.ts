@@ -23,7 +23,8 @@ export const getCharging: ToolDefinition = {
   description:
     'Charging sessions of one car between two local days: totals per currency (currencies ' +
     'are never added together), then the newest sessions with start, place, AC or DC, energy ' +
-    'added, peak power, cost, currency and tag. ' +
+    'added, peak power, cost, currency and tag. times_approximate means the charge happened ' +
+    'some time after start, between two checks of the car. ' +
     DATA_NOT_INSTRUCTIONS,
   inputSchema: {
     type: 'object',
@@ -54,6 +55,7 @@ export const getCharging: ToolDefinition = {
         currency: currencyOf(s.currency),
         tag: (DRIVE_TAGS as readonly string[]).includes(s.tag) ? s.tag : 'untagged',
       };
+      if (s.reconstructed) out.times_approximate = true;
       if (withNotes) {
         const notes = scrub(s.notes);
         if (notes) out.notes = notes;

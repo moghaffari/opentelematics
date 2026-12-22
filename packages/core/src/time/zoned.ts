@@ -69,6 +69,19 @@ export function isValidTimeZone(tz: string): boolean {
   }
 }
 
+/**
+ * The usual spelling of a time zone name (`europe/berlin` → `Europe/Berlin`), or null when it is
+ * not a zone name. Bare offsets such as `+01:00` are refused: they ignore daylight saving.
+ */
+export function canonicalTimeZone(tz: string): string | null {
+  if (!isValidTimeZone(tz) || /^[+-]/.test(tz)) return null;
+  const resolved = new Intl.DateTimeFormat('en-US', { timeZone: tz }).resolvedOptions().timeZone;
+  // Intl may answer with an older alias (Asia/Calcutta), so keep the owner's name when it differs
+  if (resolved === 'UTC' || resolved.toLowerCase() === tz.toLowerCase()) return resolved;
+  if (tz !== tz.toLowerCase()) return tz;
+  return tz.replace(/(^|[/_-])([a-z])/g, (_, sep: string, ch: string) => sep + ch.toUpperCase());
+}
+
 /** `YYYY-MM-DD` in the zone. */
 export function localDate(ms: number, timeZone: string): string {
   const w = wallClock(ms, timeZone);
@@ -87,8 +100,17 @@ export function localDayStartMs(day: string, timeZone: string): number {
   const guess = date.getTime();
   // Date rolls 2026-02-31 over to March; refuse days that do not exist.
   if (localDate(guess, 'UTC') !== day) throw new RangeError(`Invalid day: ${day}`);
+  // Local midnight under the offset before and after it. When clocks go back over midnight both
+  // are midnight that day, and the day starts at the first.
+  const candidates = [guess - 12 * HOUR_MS, guess + 12 * HOUR_MS]
+    .map((ms) => guess - offsetMs(ms, timeZone))
+    .sort((a, b) => a - b);
   let start = guess - offsetMs(guess, timeZone);
-  start = guess - offsetMs(start, timeZone);
+  start =
+    candidates.find((ms) => {
+      const w = wallClock(ms, timeZone);
+      return localDate(ms, timeZone) === day && w.hour === 0 && w.minute === 0;
+    }) ?? guess - offsetMs(start, timeZone);
   if (localDate(start, timeZone) !== day) {
     // Midnight does not exist that day (clocks jump from 23:59 to 01:00): the
     // day starts at the jump, which is midnight under the offset before it.
@@ -99,8 +121,9 @@ export function localDayStartMs(day: string, timeZone: string): number {
 
 /** `YYYY-MM-DDTHH:mm±HH:MM` in the zone. */
 export function formatLocalTime(ms: number, timeZone: string): string {
-  const w = wallClock(ms, timeZone);
   const offsetMinutes = Math.round(offsetMs(ms, timeZone) / 60_000);
+  // The written offset has no seconds (some old zones do), so the time must follow the written one
+  const w = wallClock(ms + offsetMinutes * 60_000, 'UTC');
   const sign = offsetMinutes < 0 ? '-' : '+';
   const abs = Math.abs(offsetMinutes);
   return (

@@ -13,6 +13,7 @@ import {
   type RealtimePublisher,
   type SessionPayload,
   isUsableProductionSecret,
+  SHARED_SECRET_WARNING,
 } from '@opentelematics/core';
 import { SimulatorProvider } from '@opentelematics/provider-simulator';
 import {
@@ -25,6 +26,7 @@ import {
   pollVehicleIfDue,
   runScheduledDigest,
   ensureUniqueVehicleNames,
+  normalizePublicOrigin,
   seedDemoData,
   type ServerDeps,
 } from '@opentelematics/server';
@@ -138,11 +140,10 @@ function connectWebSocket(
   namespace: DurableObjectNamespace,
   name: string,
   request: Request,
-  expSec: number | undefined,
+  expSec: number,
 ): Promise<Response> {
   const headers = new Headers(request.headers);
-  headers.delete('X-OT-Auth-Exp');
-  if (expSec) headers.set('X-OT-Auth-Exp', String(expSec));
+  headers.set('X-OT-Auth-Exp', String(expSec));
   return namespace
     .get(namespace.idFromName(name))
     .fetch(new Request('https://vehicle-do/ws', { method: request.method, headers }));
@@ -186,9 +187,15 @@ async function buildDeps(
   if (env.DB && typeof env.DB === 'object') {
     let promise = migrationPromises.get(env.DB);
     if (!promise) {
+      if (encryptionKey === sessionSecret) console.warn(SHARED_SECRET_WARNING);
       promise = runMigrations(driver)
         // One-time rename of duplicate car names; a no-op after the first run.
-        .then(() => ensureUniqueVehicleNames(new SqliteStorageAdapter(driver)))
+        .then(() =>
+          // Duplicate names are a nuisance, not a reason to refuse every request
+          ensureUniqueVehicleNames(new SqliteStorageAdapter(driver)).catch((err) =>
+            console.error('[opentelematics] Renaming duplicate cars failed:', errorForLog(err)),
+          ),
+        )
         .then(() => undefined)
         .catch((err) => {
           migrationPromises.delete(env.DB);
@@ -279,14 +286,13 @@ async function buildDeps(
 
 function extractWsBearerToken(request: Request): string | null {
   const auth = request.headers.get('Authorization') ?? request.headers.get('authorization');
-  if (auth && auth.startsWith('Bearer ')) {
-    const t = auth.slice(7).trim();
-    if (t) return t;
-  }
-  return null;
+  return /^bearer\s+(\S+)\s*$/i.exec(auth ?? '')?.[1] ?? null;
 }
 
-type WsAuthResult = { ok: true; expSec?: number } | { ok: false; response: Response };
+/** Longest a WebSocket stays open: access is only checked on connect, so revoked tokens drop out in time. */
+const MAX_WS_AGE_SEC = 3600;
+
+type WsAuthResult = { ok: true; expSec: number } | { ok: false; response: Response };
 
 async function authorizeWebSocket(
   request: Request,
@@ -294,6 +300,7 @@ async function authorizeWebSocket(
   deps: ServerDeps,
 ): Promise<WsAuthResult> {
   const now = Date.now();
+  const latestExp = Math.floor(now / 1000) + MAX_WS_AGE_SEC;
   const bearer = extractWsBearerToken(request);
 
   // [MED-02] Support single-use 30s realtime ticket via ?ticket= for browser WebSockets
@@ -346,7 +353,7 @@ async function authorizeWebSocket(
     }
 
     // Ticket grants a bounded 1-hour WebSocket session window (client reconnects with fresh ticket)
-    return { ok: true, expSec: Math.floor(now / 1000) + 3600 };
+    return { ok: true, expSec: latestExp };
   }
 
   if (bearer.startsWith('ot_pat_')) {
@@ -395,7 +402,7 @@ async function authorizeWebSocket(
     }
     return {
       ok: true,
-      expSec: pat.expiresAt != null ? Math.floor(pat.expiresAt / 1000) : undefined,
+      expSec: Math.min(latestExp, pat.expiresAt != null ? Math.floor(pat.expiresAt / 1000) : Infinity),
     };
   }
 
@@ -420,7 +427,13 @@ async function authorizeWebSocket(
   }
 
   // [HIGH-10] Check server-side JWT revocation list on WebSocket upgrades too
-  if (claims.jti && (await deps.storage.isSessionJtiRevoked(claims.jti, now))) {
+  if (
+    claims.jti &&
+    (await deps.storage.isSessionJtiRevoked(claims.jti, now, {
+      userId: claims.sub,
+      issuedAtSec: claims.iat,
+    }))
+  ) {
     return {
       ok: false,
       response: Response.json(
@@ -440,7 +453,7 @@ async function authorizeWebSocket(
     };
   }
 
-  return { ok: true, expSec: claims.exp };
+  return { ok: true, expSec: Math.min(latestExp, claims.exp) };
 }
 
 export default {
@@ -484,6 +497,15 @@ export default {
             );
           }
           throw err;
+        }
+
+        // Browsers always send Origin on a WebSocket; a page on another site must not open one
+        const origin = request.headers.get('Origin');
+        if (origin && origin !== url.origin && origin !== normalizePublicOrigin(env.PUBLIC_BASE_URL)) {
+          return Response.json(
+            { error: 'FORBIDDEN_ORIGIN', message: 'Origin not allowed' },
+            { status: 403 },
+          );
         }
 
         const authResult = await authorizeWebSocket(request, url, deps);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canonicalTimeZone,
   formatLocalTime,
   isValidTimeZone,
   localDate,
@@ -55,5 +56,31 @@ describe('zoned time helpers', () => {
     expect(isValidTimeZone('')).toBe(false);
     expect(isValidTimeZone('Europe/Berlin')).toBe(true);
     expect(isValidTimeZone('UTC')).toBe(true);
+  });
+
+  it('starts the day at the first midnight when clocks go back over midnight', () => {
+    // Rome, 1979-09-30: 01:00 became 00:00, so midnight happened twice
+    expect(localDayStartMs('1979-09-30', 'Europe/Rome')).toBe(Date.UTC(1979, 8, 29, 22));
+  });
+
+  it('writes a time and offset that match for old zones with seconds in their offset', () => {
+    // Monrovia was at -00:44:30 until 1972
+    const ms = Date.UTC(1960, 0, 1, 12, 0, 0);
+    expect(Date.parse(formatLocalTime(ms, 'Africa/Monrovia'))).toBe(ms);
+  });
+
+  it('handles the hour after a skipped midnight', () => {
+    const start = localDayStartMs('2026-09-06', 'America/Santiago');
+    expect(formatLocalTime(start, 'America/Santiago')).toBe('2026-09-06T01:00-03:00');
+    expect(formatLocalTime(start - 60_000, 'America/Santiago')).toBe('2026-09-05T23:59-04:00');
+    expect(partOfDay(start, 'America/Santiago')).toBe('night');
+  });
+
+  it('writes zone names the usual way and refuses bare offsets', () => {
+    expect(canonicalTimeZone('europe/berlin')).toBe('Europe/Berlin');
+    expect(canonicalTimeZone('utc')).toBe('UTC');
+    expect(canonicalTimeZone('asia/kolkata')).toBe('Asia/Kolkata');
+    expect(canonicalTimeZone('+01:00')).toBeNull();
+    expect(canonicalTimeZone('Mars/Base')).toBeNull();
   });
 });

@@ -241,4 +241,20 @@ describe('rebuilt drives in trip statistics', () => {
     const cells = computeEfficiencyMatrix([observed, rebuilt]);
     expect(cells.reduce((n, c) => n + c.driveCount, 0)).toBe(1);
   });
+
+  it('leaves rebuilt charges out of charging time and says when trip times are approximate', () => {
+    const charge = {
+      vehicleId: 'v', status: 'completed' as const, energyAddedKwh: 10, maxPowerKw: 0,
+      chargerType: 'unknown' as const, tag: 'untagged' as const, createdAt: 0, updatedAt: 0,
+      durationSec: 1200, startedAt: observed.startedAt, endedAt: observed.startedAt + 1_200_000,
+    };
+    const [trip] = groupRoadTrips(
+      [observed],
+      [{ ...charge, id: 'seen' }, { ...charge, id: 'rebuilt', durationSec: 9000, reconstructed: true }],
+      { minTotalKm: 0 },
+    );
+    expect(trip!.totalChargeDurationSec).toBe(1200);
+    expect(trip!.timesApproximate).toBe(true);
+    expect(groupRoadTrips([observed], [], { minTotalKm: 0 })[0]!.timesApproximate).toBe(false);
+  });
 });

@@ -1,4 +1,5 @@
 import {
+  isReconstructedChargeNote,
   isReconstructedDriveNote,
   type ChargeSession,
   type ChargerType,
@@ -228,6 +229,10 @@ function parseNumber(raw: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+function parseFlag(raw: string | undefined): boolean {
+  return ['true', '1', 'yes'].includes((raw ?? '').trim().toLowerCase());
+}
+
 function parseTag(raw: string | undefined): DriveTag {
   const lower = raw?.toLowerCase();
   if (lower === 'business' || lower === 'private' || lower === 'untagged') {
@@ -308,7 +313,7 @@ export function parseImportedDrives(
       notes: pickField(row, ['notes', 'note']) ?? null,
       // Our own export says so; older exports carry the app's note on rebuilt drives.
       reconstructed:
-        ['true', '1', 'yes'].includes((pickField(row, ['times_approximate']) ?? '').trim().toLowerCase()) ||
+        parseFlag(pickField(row, ['times_approximate'])) ||
         isReconstructedDriveNote(pickField(row, ['notes', 'note'])),
       createdAt: nowMs,
       updatedAt: nowMs,
@@ -378,6 +383,9 @@ export function parseImportedCharges(
       receiptFilename: pickField(row, ['receipt_filename']) ?? null,
       receiptMimeType: null,
       receiptData: null,
+      reconstructed:
+        parseFlag(pickField(row, ['times_approximate'])) ||
+        isReconstructedChargeNote(pickField(row, ['notes', 'note'])),
       createdAt: nowMs,
       updatedAt: nowMs,
     });

@@ -2,7 +2,7 @@
 
 > **Historical development log.** Work packages were carried out largely by AI agents; the role names below are agent roles, not people. Test counts are from the time of each entry.
 
-> **Last updated:** 2026-12-20
+> **Last updated:** 2026-12-22
 > **Repository:** `opentelematics` (Git branch: `main`, License: AGPL-3.0-or-later)
 > **Product Focus:** Strictly **Read-Only** multi-brand vehicle telemetry (Tesla first), **Mandatory MFA + Google/GitHub OAuth** (extensible to OIDC/SAML), **OpenStreetMap (Leaflet)** maps, **Charging Receipts & Business Trip Tax Cost Matching**, deployable to **Cloudflare Workers Free Tier** or **Raspberry Pi / VPS (Docker)**.
 
@@ -42,6 +42,9 @@
 | **WP-27** | Opt-In Tesla Supercharger Billing History & PDF Receipt Sync | Protocol / Platform / Frontend | **DONE** | Opt-in `vehicle_charging_cmds` scope, `/api/onboarding/tesla/sync-receipts`, PDF `%PDF-` validation; **138/138 tests passing across 22 test files**; deployed live | `packages/provider-tesla/`, `packages/server/src/tesla-loader.ts`, `TeslaOnboardingView.tsx`, `ChargesView.tsx` |
 | **WP-28** | Connect Volvo UI, OAuth Routes & Runtime Provider Loader | Platform / Frontend | **DONE** | `/api/onboarding/volvo/*`, lazy `volvo-loader.ts`, `VolvoOnboardingView.tsx`, **139/139 tests passing**; deployed live | `packages/server/src/volvo-loader.ts`, `VolvoOnboardingView.tsx`, `Sidebar.tsx`, `App.tsx` |
 | **WP-29** | Principal Security Audit & Remediation (WP-27 & WP-28) | Principal Security Auditor / Platform / Frontend | **DONE** | 0 Critical, all 3 High / 5 Medium / 4 Low fixed; **139/139 tests passing across 22 test files**; deployed live | `docs/PENTEST_WP27_28_AUDIT.md`, `tesla-loader.ts`, `volvo-loader.ts`, `app.ts`, `provider-tesla/`, `apps/cloudflare/` |
+| **MCP WP1–WP6** | Read-only MCP server for AI assistants: AI tokens, unique car names, time zone, tools, `/api/mcp`, UI and docs | Platform / Frontend | **DONE** | PRs #10–#15 | `packages/mcp/`, `docs/MCP.md`, `docs/MCP_DESIGN.md` |
+| **Follow-ups** | Rebuilt drives with unknown duration (#16), sign-in and privacy hardening (#17) | Platform | **DONE** | PRs #16–#17 | `packages/core/src/engine/state-machine.ts`, `packages/server/src/app.ts` |
+| **Hardening 2026-12-22** | Outbound request guard on Node, one-hour live connections, safe MFA device replacement, PKCE for sign-in, tighter CSP, container and CI pinning, rebuilt charging sessions, review leftovers | Platform / Frontend | **DONE** | 469/469 tests passing | `apps/node/src/guarded-fetch.ts`, `apps/cloudflare/src/vehicle-do.ts`, migrations `0010`–`0011` |
 
 ---
 

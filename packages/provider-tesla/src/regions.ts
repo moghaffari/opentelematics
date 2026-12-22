@@ -90,6 +90,8 @@ export async function autoDetectRegion(
   const baseUrl = getRegionBaseUrl(preferredRegion);
   const res = await fetchImpl(`${baseUrl}/api/1/users/region`, {
     method: 'GET',
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: 'application/json',
@@ -97,14 +99,14 @@ export async function autoDetectRegion(
   });
 
   if (res.status === 421) {
-    const bodyText = await res.text();
+    const bodyText = (await res.text().catch(() => '')).slice(0, 512);
     const redirected = detectRegionFromErrorBody(bodyText);
     if (redirected) return redirected;
     throw new Error(`Tesla Fleet API returned 421 Misdirected Request: ${bodyText}`);
   }
 
   if (!res.ok) {
-    const bodyText = await res.text();
+    const bodyText = (await res.text().catch(() => '')).slice(0, 512);
     throw new Error(`Failed to detect Tesla region (${res.status}): ${bodyText}`);
   }
 

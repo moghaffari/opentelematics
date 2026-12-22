@@ -234,6 +234,19 @@ describe('time zone', () => {
     expect(await loadTimeZone(storage)).toBe('Europe/Berlin');
   });
 
+  it('stores the usual spelling and audits the change', async () => {
+    const { app, owner, storage } = await harness();
+    expect(await (await patch(app, owner, 'europe/berlin')).json()).toEqual({ timeZone: 'Europe/Berlin' });
+    const [log] = await storage.listAuditLogs({ limit: 1 });
+    expect(log).toMatchObject({ action: 'settings.time_zone', detail: 'Time zone Europe/Berlin' });
+    expect((await patch(app, owner, '+01:00')).status).toBe(400);
+  });
+
+  it('cannot be changed by a token', async () => {
+    const { app, createRaw } = await harness();
+    expect((await patch(app, await createRaw({ name: 'script' }), 'UTC')).status).toBe(403);
+  });
+
   it('rejects Mars/Base with 400 INVALID_TIME_ZONE', async () => {
     const { app, owner } = await harness();
     for (const bad of ['Mars/Base', '', 42, null]) {

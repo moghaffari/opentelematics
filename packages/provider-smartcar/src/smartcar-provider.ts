@@ -9,6 +9,7 @@ import type {
   VehicleProvider,
   VehicleRef,
 } from '@opentelematics/core';
+import { validateOutboundUrl } from '@opentelematics/core';
 import {
   mapSmartcarDataToSnapshot,
   mapSmartcarVehicleToInfo,
@@ -21,6 +22,8 @@ import {
 } from './mapper.js';
 import { DEFAULT_SMARTCAR_SCOPES } from './oauth.js';
 import { SMARTCAR_PRICING } from './pricing.js';
+
+const DEFAULT_TIMEOUT_MS = 10_000;
 
 export const SMARTCAR_API_BASE_URL = 'https://api.smartcar.com';
 
@@ -61,7 +64,11 @@ export class SmartcarProvider implements VehicleProvider {
         ? async () => (options.accessToken as () => Promise<string> | string)()
         : async () => options.accessToken as string;
 
-    this.baseUrl = (options.baseUrl ?? SMARTCAR_API_BASE_URL).replace(/\/+$/, '');
+    this.baseUrl = validateOutboundUrl(options.baseUrl ?? SMARTCAR_API_BASE_URL, {
+      allowQuery: false,
+    })
+      .toString()
+      .replace(/\/+$/, '');
     this.scopes = new Set(options.scopes ?? DEFAULT_SMARTCAR_SCOPES);
     this.fetchImpl = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.now = options.now ?? (() => Date.now());
@@ -120,6 +127,8 @@ export class SmartcarProvider implements VehicleProvider {
     try {
       const res = await this.fetchImpl(`${this.baseUrl}/v2.0/vehicles/${encoded}`, {
         method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: 'application/json',
@@ -131,7 +140,7 @@ export class SmartcarProvider implements VehicleProvider {
       if (res.status === 408 || res.status === 409 || res.status >= 500) {
         return 'offline';
       }
-      const text = await res.text().catch(() => '');
+      const text = (await res.text().catch(() => '')).slice(0, 512);
       throw new Error(`Smartcar status check failed (${res.status}): ${text}`);
     } catch (err) {
       if (err instanceof Error && err.message.startsWith('Smartcar status check failed')) {
@@ -178,6 +187,8 @@ export class SmartcarProvider implements VehicleProvider {
     const token = await this.accessTokenProvider();
     const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
       method: 'GET',
+      redirect: 'error',
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
@@ -186,7 +197,7 @@ export class SmartcarProvider implements VehicleProvider {
     });
 
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
+      const text = (await res.text().catch(() => '')).slice(0, 512);
       throw new Error(`Smartcar GET ${path} failed (${res.status}): ${text}`);
     }
 
@@ -197,6 +208,8 @@ export class SmartcarProvider implements VehicleProvider {
     const token = await this.accessTokenProvider();
     const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
       method: 'GET',
+      redirect: 'error',
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
@@ -209,7 +222,7 @@ export class SmartcarProvider implements VehicleProvider {
     }
 
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
+      const text = (await res.text().catch(() => '')).slice(0, 512);
       throw new Error(`Smartcar GET ${path} failed (${res.status}): ${text}`);
     }
 

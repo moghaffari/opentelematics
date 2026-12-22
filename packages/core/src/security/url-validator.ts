@@ -19,7 +19,7 @@ function isBlockedIpv4(host: string): boolean {
     octets.push(n);
   }
 
-  const [a, b] = octets as [number, number, number, number];
+  const [a, b, c] = octets as [number, number, number, number];
   // 0.0.0.0/8 (unspecified)
   if (a === 0) return true;
   // 10.0.0.0/8 (RFC 1918 private)
@@ -32,6 +32,10 @@ function isBlockedIpv4(host: string): boolean {
   if (a === 169 && b === 254) return true;
   // 172.16.0.0/12 (RFC 1918 private)
   if (a === 172 && b >= 16 && b <= 31) return true;
+  // 192.0.0.0/24 (IETF protocol assignments)
+  if (a === 192 && b === 0 && c === 0) return true;
+  // 198.18.0.0/15 (benchmarking)
+  if (a === 198 && (b === 18 || b === 19)) return true;
   // 192.168.0.0/16 (RFC 1918 private)
   if (a === 192 && b === 168) return true;
   // 224.0.0.0/4 (multicast) & 240.0.0.0/4 (reserved)
@@ -64,8 +68,12 @@ function isBlockedIpv6(host: string): boolean {
   if (/^f[cd][0-9a-f]{2}:/i.test(raw) || raw === 'fc00::' || raw === 'fd00::') {
     return true;
   }
-  // Link-local fe80::/10 (fe80..febf)
-  if (/^fe[89ab][0-9a-f]:/i.test(raw)) {
+  // Link-local fe80::/10 (fe80..febf) and deprecated site-local fec0::/10 (fec0..feff)
+  if (/^fe[89a-f][0-9a-f]:/i.test(raw)) {
+    return true;
+  }
+  // Discard-only 100::/64
+  if (raw.startsWith('100::')) {
     return true;
   }
   // Multicast ff00::/8
@@ -74,6 +82,11 @@ function isBlockedIpv6(host: string): boolean {
   }
 
   return false;
+}
+
+/** Whether a plain IP address, as returned by DNS, is private or reserved. */
+export function isBlockedAddress(address: string): boolean {
+  return address.includes(':') ? isBlockedIpv6(`[${address}]`) : isBlockedIpv4(address);
 }
 
 /**

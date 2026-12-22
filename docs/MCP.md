@@ -89,7 +89,7 @@ Leave no space after `Authorization:`. Claude Desktop on Windows breaks argument
 
 ```sh
 read -rs OT_AI_TOKEN   # paste the token, then Enter
-claude mcp add --transport http --scope user opentelematics https://your-server.example/api/mcp \
+claude mcp add --transport http --scope user opentelematics 'https://your-server.example/api/mcp' \
   --header "Authorization: Bearer $OT_AI_TOKEN"
 ```
 
@@ -154,7 +154,7 @@ How inputs and answers work:
 
 ## Limits and audit
 
-- **Rate limits:** each AI token may make 30 tool calls a minute and 1,000 a day. Change both under **Data & Security → AI Assistants (MCP)**. Over the limit, the assistant is told when to try again.
+- **Rate limits:** each AI token may make 30 tool calls a minute and 1,000 a day. Change both under **Data & Security → AI Assistants (MCP)**. Other calls, such as listing the tools, are limited to 60 a minute. Over the limit, the assistant is told when to try again.
 - **Audit log:** every tool call is recorded under **Data & Security → Security Audit Log**, with the token name, tool, car and dates, but never the answer.
 - **Revoking:** revoke a token in the token list to cut its access at once. Turning the MCP endpoint off stops every AI token.
 

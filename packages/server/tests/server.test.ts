@@ -2378,6 +2378,23 @@ describe('rebuilt drives across export, import and the tax report', () => {
     expect(drives.map((d) => d.reconstructed)).toEqual([true, false]);
   });
 
+  it('does the same for rebuilt charges', async () => {
+    const { formatChargesCsv } = await import('../src/csv.js');
+    const { parseImportedCharges } = await import('../src/portability.js');
+    const charge = { ...base, energyAddedKwh: 5, maxPowerKw: 0, chargerType: 'unknown' as const };
+    const csv = formatChargesCsv([
+      { ...charge, id: 'rebuilt', reconstructed: true, notes: 'At work' },
+      { ...charge, id: 'seen' },
+    ]);
+    const [header, first, second] = csv.trim().split(/\r?\n/).map((l) => l.split(','));
+    expect(first![header!.indexOf('duration_sec')]).toBe('');
+    expect(second![header!.indexOf('duration_sec')]).toBe('3180');
+    expect(parseImportedCharges('v2', csv, 1).charges.map((c) => c.reconstructed)).toEqual([true, false]);
+
+    const old = `started_at,energy_added_kwh,notes\r\n2026-12-21T12:58:00Z,5,"Reconstructed from battery readings: the charge happened between two checks, so its times are approximate."\r\n`;
+    expect(parseImportedCharges('v2', old, 1).charges[0]?.reconstructed).toBe(true);
+  });
+
   it('recognises rebuilt drives in older CSVs by their note', async () => {
     const { parseImportedDrives } = await import('../src/portability.js');
     const csv = `started_at,ended_at,distance_km,notes\r\n2026-12-21T12:58:00Z,2026-12-21T13:51:00Z,2.28,"${'Reconstructed from odometer readings: the drive happened between two checks, so its times are approximate and it has no route.'} Client"\r\n`;

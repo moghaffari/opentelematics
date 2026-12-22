@@ -21,6 +21,8 @@ export const DEFAULT_SMARTCAR_SCOPES: readonly SmartcarReadOnlyScope[] = [
   'read_tires',
 ];
 
+const ALLOWED_SMARTCAR_SCOPE_SET = new Set<string>([...DEFAULT_SMARTCAR_SCOPES, 'read_vin']);
+
 export const SMARTCAR_CONNECT_URL = 'https://connect.smartcar.com/oauth/authorize';
 export const SMARTCAR_TOKEN_URL = 'https://auth.smartcar.com/oauth/token';
 
@@ -59,8 +61,12 @@ export interface SmartcarTokenResponse {
  * Builds the Smartcar Connect OAuth 2.0 authorization URL with strictly read-only scopes.
  */
 export function buildSmartcarAuthorizeUrl(params: SmartcarAuthorizeUrlParams): string {
-  const scopes =
+  const rawScopes =
     params.scopes && params.scopes.length > 0 ? params.scopes : DEFAULT_SMARTCAR_SCOPES;
+  const scopes = rawScopes.filter((s) => ALLOWED_SMARTCAR_SCOPE_SET.has(s));
+  if (scopes.length === 0) {
+    throw new Error('At least one valid read-only Smartcar scope is required');
+  }
 
   const url = new URL(SMARTCAR_CONNECT_URL);
   url.searchParams.set('response_type', 'code');
@@ -98,6 +104,8 @@ export async function exchangeSmartcarCode(
   const credentials = btoa(`${params.clientId}:${params.clientSecret}`);
   const res = await fetchImpl(SMARTCAR_TOKEN_URL, {
     method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
     headers: {
       Authorization: `Basic ${credentials}`,
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -107,7 +115,7 @@ export async function exchangeSmartcarCode(
   });
 
   if (!res.ok) {
-    const errText = await res.text();
+    const errText = (await res.text().catch(() => '')).slice(0, 512);
     throw new Error(`Smartcar OAuth token exchange failed (${res.status}): ${errText}`);
   }
 
@@ -129,6 +137,8 @@ export async function refreshSmartcarToken(
   const credentials = btoa(`${params.clientId}:${params.clientSecret}`);
   const res = await fetchImpl(SMARTCAR_TOKEN_URL, {
     method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
     headers: {
       Authorization: `Basic ${credentials}`,
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -138,7 +148,7 @@ export async function refreshSmartcarToken(
   });
 
   if (!res.ok) {
-    const errText = await res.text();
+    const errText = (await res.text().catch(() => '')).slice(0, 512);
     throw new Error(`Smartcar OAuth token refresh failed (${res.status}): ${errText}`);
   }
 

@@ -1,4 +1,4 @@
-export { createApp, requireAuthorized } from './app.js';
+export { createApp, normalizePublicOrigin, requireAuthorized } from './app.js';
 export { EventHub, type ServerEvent, type ServerEventListener } from './events.js';
 export { OPENAPI_SPEC } from './openapi.js';
 export { DEFAULT_MCP_CONFIG, loadMcpConfig, MCP_CONFIG_SETTING_KEY, type McpConfig } from './mcp-config.js';
