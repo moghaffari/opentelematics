@@ -4,15 +4,16 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   ExternalLink,
   Loader2,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
-import type { BmwOnboardingStatus, BmwSignIn } from '../types';
+import type { BmwChargeImport, BmwOnboardingStatus, BmwSignIn } from '../types';
 import { copyText } from '../utils/clipboard';
-import { formatDateTime } from '../utils/format';
+import { formatDateShort, formatDateTime } from '../utils/format';
 
 const messageOf = (err: unknown, fallback: string) =>
   err instanceof ApiError ? err.message : fallback;
@@ -25,6 +26,17 @@ function isBmwUrl(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+const chargeCount = (n: number) => `${n} ${n === 1 ? 'charge' : 'charges'}`;
+
+function importProgress(car: BmwChargeImport): string {
+  if (car.importedBackTo === null) {
+    return 'Past charges have not been imported yet. This starts with the next automatic update.';
+  }
+  return car.complete
+    ? 'The past 12 months are imported. New charges follow once a day.'
+    : `Imported back to ${formatDateShort(car.importedBackTo)}. Older charges follow over the next days.`;
 }
 
 const carCount = (n: number) => `${n} ${n === 1 ? 'car' : 'cars'}`;
@@ -123,6 +135,21 @@ export function BmwOnboardingView({ onVehiclesSynced }: { onVehiclesSynced: () =
       await onVehiclesSynced();
     }, 'Could not sync your BMW cars');
 
+  const handleImport = () =>
+    run(async () => {
+      try {
+        const res = await api.importBmwCharges();
+        setSuccess(
+          res.found === 0
+            ? 'BMW has no charges for this period.'
+            : `BMW returned ${chargeCount(res.found)}, of which ${res.stored} ${res.stored === 1 ? 'was' : 'were'} new or corrected.`,
+        );
+        setWarning(res.warning);
+      } finally {
+        await loadStatus();
+      }
+    }, 'Could not import your charges');
+
   const expired = status?.signInExpired ?? false;
 
   return (
@@ -213,6 +240,44 @@ export function BmwOnboardingView({ onVehiclesSynced }: { onVehiclesSynced: () =
               Sync cars
             </button>
           )}
+        </div>
+      )}
+
+      {status?.connected && status.chargeImports.length > 0 && (
+        <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-zinc-100">Past charges</h2>
+            {!expired && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleImport}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-zinc-700 font-semibold text-zinc-100 transition cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-400" />
+                Import charges now
+              </button>
+            )}
+          </div>
+          {status.chargeImports.map((car) => (
+            <div key={car.vehicleId} className="space-y-0.5">
+              <strong className="text-zinc-200">{car.name}</strong>
+              <p className="text-zinc-300">{importProgress(car)}</p>
+              {car.lastRunAt !== null && (
+                <p className="text-zinc-400">
+                  Last import: {formatDateTime(car.lastRunAt)}
+                  {car.lastError === null && car.lastFound !== null
+                    ? `, ${chargeCount(car.lastFound)} found`
+                    : ''}
+                </p>
+              )}
+              {car.lastError && <p className="text-amber-300">It failed: {car.lastError}</p>}
+            </div>
+          ))}
+          <p className="text-zinc-400 leading-relaxed">
+            This runs by itself. Each import reads up to 30 days, at most 4 times a day. You find the
+            charges under <strong>Charging &amp; Receipts</strong>.
+          </p>
         </div>
       )}
 

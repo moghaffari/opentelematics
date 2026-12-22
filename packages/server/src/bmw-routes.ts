@@ -15,6 +15,8 @@ import {
   storeBmwSignIn,
   syncBmwVehicles,
 } from './bmw-loader.js';
+import { getChargeImportProgress, importChargeHistory } from './charge-history.js';
+import { loadPrivacyConfig } from './poller.js';
 import type { AppEnv, ServerDeps } from './types.js';
 
 /** The sign-in waiting for the owner's approval. Only one at a time; a new one replaces it. */
@@ -72,6 +74,9 @@ export function registerBmwRoutes(
     return vehicles.length;
   };
 
+  const listCars = async () =>
+    (await storage.listVehicles()).filter((v) => v.providerId === PROVIDER_ID);
+
   app.use('/api/onboarding/bmw/*', ownerOnly, async (c, next) => {
     if (deps.demoMode && c.req.method !== 'GET') {
       return c.json({ error: 'DEMO_MODE', message: 'Connecting a car is disabled in Demo Mode' }, 403);
@@ -81,6 +86,7 @@ export function registerBmwRoutes(
 
   app.get('/api/onboarding/bmw/status', async (c) => {
     const loaded = await loadBmwCredential(storage, encryptionKey).catch(() => null);
+    const cars = loaded ? await listCars() : [];
     return c.json({
       readOnly: true,
       connected: loaded !== null,
@@ -88,6 +94,7 @@ export function registerBmwRoutes(
       signInBefore: loaded ? bmwSignInDeadline(loaded.payload) : null,
       dailyRequestLimit: BMW_DAILY_REQUEST_LIMIT,
       scopes: [...BMW_SCOPES],
+      chargeImports: await Promise.all(cars.map((car) => getChargeImportProgress(deps, car))),
     });
   });
 
@@ -219,5 +226,51 @@ export function registerBmwRoutes(
       const message = err instanceof Error ? err.message : 'BMW vehicle sync failed';
       return c.json({ error: 'BMW_SYNC_FAILED', message }, 400);
     }
+  });
+  /** Reads the next part of each car's charging history now, instead of at the next update. */
+  app.post('/api/onboarding/bmw/import-charges', async (c) => {
+    if (!deps.providers.get(PROVIDER_ID) || !(await loadBmwCredential(storage, encryptionKey))) {
+      return c.json({ error: 'BMW_NOT_CONNECTED', message: 'Connect BMW CarData first' }, 400);
+    }
+    const { pauseLocationLogging } = await loadPrivacyConfig(deps);
+    let found = 0;
+    let stored = 0;
+    let done = false;
+    let retryAt: number | null = null;
+    let dailyLimit = false;
+    let failure: string | null = null;
+    for (const car of await listCars()) {
+      const result = await importChargeHistory(deps, car, {
+        includeLocation: !pauseLocationLogging,
+        onRequest: true,
+      });
+      if (result.status === 'done') {
+        done = true;
+        found += result.found;
+        stored += result.stored;
+      } else if (result.status === 'failed') {
+        failure ??= result.message;
+      } else if (result.status !== 'nothing_due') {
+        retryAt = Math.max(retryAt ?? 0, result.retryAt);
+        dailyLimit ||= result.status === 'limited';
+      }
+    }
+    await recordAudit(c, 'bmw.import_charges', PROVIDER_ID, `found=${found} stored=${stored}`);
+    if (done) return c.json({ ok: true, found, stored, warning: failure });
+    if (failure) return c.json({ error: 'BMW_IMPORT_FAILED', message: failure }, 400);
+    if (retryAt !== null) {
+      c.header('Retry-After', String(Math.max(1, Math.ceil((retryAt - nowFn()) / 1000))));
+      return c.json(
+        {
+          error: 'RATE_LIMITED',
+          message: dailyLimit
+            ? 'Today’s charge imports are used up, because BMW allows few requests. The rest follows by itself.'
+            : 'An import has just run. Try again in a minute.',
+          retryAt,
+        },
+        429,
+      );
+    }
+    return c.json({ error: 'NO_VEHICLES', message: 'No BMW or MINI has been added yet' }, 400);
   });
 }

@@ -13,6 +13,7 @@ import {
   loadBmwCredential,
   loadBmwProviderFromStorage,
 } from '../src/bmw-loader.js';
+import { getChargeImportProgress, importChargeHistory } from '../src/charge-history.js';
 import { pollVehicleIfDue } from '../src/poller.js';
 import type { ServerDeps } from '../src/types.js';
 
@@ -463,5 +464,81 @@ describe('importing BMW charging history', () => {
     t.bmw.history = [session(START - DAY, START - DAY + HOUR)];
     await t.run(120);
     expect(await t.charges()).toHaveLength(1);
+  });
+
+  it('shows how far back charges have been read, and the last error', async () => {
+    const t = await connected();
+    const progress = async () => (await t.status()).chargeImports;
+    expect(await progress()).toEqual([
+      { vehicleId: ID, name: 'BMW i4', importedBackTo: null, complete: false, lastRunAt: null, lastFound: null, lastError: null },
+    ]);
+
+    t.bmw.historyError = true;
+    await t.run(60);
+    expect((await progress())[0]).toMatchObject({ importedBackTo: null, lastError: expect.stringContaining('CU-500') });
+    expect((await progress())[0].lastError).not.toContain(VIN);
+
+    t.bmw.historyError = false;
+    t.bmw.history = [session(START - DAY, START - DAY + HOUR)];
+    await t.run(40);
+    const [now] = await progress();
+    expect(now).toMatchObject({ complete: false, lastFound: 1, lastError: null });
+    expect(START - now.importedBackTo).toBeGreaterThan(29 * DAY);
+
+    await t.run(5 * 24 * 60, 30);
+    // Read directly, because the login has ended by now
+    expect(await getChargeImportProgress(t.deps, (await t.storage.getVehicle(ID))!)).toMatchObject({
+      complete: true,
+      lastError: null,
+    });
+  });
+
+  it('imports the next period on request, up to the daily limit', async () => {
+    const t = await connected();
+    t.bmw.history = [session(START - DAY, START - DAY + HOUR), session(START - 40 * DAY, START - 40 * DAY + HOUR)];
+    const first = await t.bmwCall('import-charges');
+    expect(first).toMatchObject({ status: 200, body: { ok: true, found: 1, stored: 1 } });
+    expect(await t.charges()).toHaveLength(1);
+
+    // A double click must not read and store the same period twice
+    expect((await t.bmwCall('import-charges')).status).toBe(429);
+    expect(t.bmw.historyCalls).toHaveLength(1);
+
+    t.clock.now += 2 * MIN;
+    expect((await t.bmwCall('import-charges')).body).toMatchObject({ found: 1, stored: 1 });
+    for (let i = 0; i < 2; i += 1) {
+      t.clock.now += 2 * MIN;
+      expect((await t.bmwCall('import-charges')).status).toBe(200);
+    }
+    t.clock.now += 2 * MIN;
+    const limited = await t.bmwCall('import-charges');
+    expect(limited).toMatchObject({ status: 429, body: { error: 'RATE_LIMITED' } });
+    expect(limited.body.retryAt).toBeGreaterThan(t.clock.now + 23 * HOUR);
+    expect(t.bmw.historyCalls).toHaveLength(4);
+  });
+
+  it('checks for new charges on request once the past is complete', async () => {
+    const t = await connected();
+    await t.run(5 * 24 * 60, 30);
+    const car = (await t.storage.getVehicle(ID))!;
+    expect((await getChargeImportProgress(t.deps, car)).complete).toBe(true);
+    const start = t.clock.now - 2 * HOUR;
+    t.bmw.history = [session(start, start + HOUR)];
+    t.clock.now += 2 * MIN;
+    expect(await importChargeHistory(t.deps, car, { includeLocation: true })).toEqual({ status: 'nothing_due' });
+    expect(await importChargeHistory(t.deps, car, { includeLocation: true, onRequest: true })).toEqual({
+      status: 'done', found: 1, stored: 1,
+    });
+  });
+
+  it('says why an import on request failed', async () => {
+    const t = await connected();
+    t.bmw.historyError = true;
+    const res = await t.bmwCall('import-charges');
+    expect(res).toMatchObject({ status: 400, body: { error: 'BMW_IMPORT_FAILED', message: expect.stringContaining('CU-500') } });
+  });
+
+  it('needs a connected account to import', async () => {
+    expect((await (await setup()).bmwCall('import-charges')).body.error).toBe('BMW_NOT_CONNECTED');
   });
 });

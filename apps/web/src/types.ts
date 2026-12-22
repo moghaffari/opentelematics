@@ -505,6 +505,18 @@ export interface BmwOnboardingStatus {
   signInBefore: number | null;
   dailyRequestLimit: number;
   scopes: string[];
+  chargeImports: BmwChargeImport[];
+}
+
+/** How much of a car's charging history has been read from BMW. */
+export interface BmwChargeImport {
+  vehicleId: string;
+  name: string;
+  importedBackTo: number | null;
+  complete: boolean;
+  lastRunAt: number | null;
+  lastFound: number | null;
+  lastError: string | null;
 }
 
 export interface BmwSignIn {
