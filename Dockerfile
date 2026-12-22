@@ -2,7 +2,7 @@
 # Multi-arch (linux/amd64, linux/arm64) production Dockerfile for OpenTelematics (Node 24 Alpine).
 # Uses Node 24's built-in node:sqlite — zero native node-gyp compilation required.
 
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS builder
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json tsconfig.base.json tsconfig.json ./
@@ -17,7 +17,7 @@ RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
   && npm ci --omit=dev --workspace=@opentelematics/node \
   && rm -rf apps/cloudflare apps/demo apps/web/src
 
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runner
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
