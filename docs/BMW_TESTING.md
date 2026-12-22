@@ -6,7 +6,7 @@ BMW support was built from BMW's documentation and has run on only one real car 
 
 You need a BMW or MINI with an active ConnectedDrive contract, and you must be its main user in the My BMW or My MINI app. BMW CarData is offered mainly in the EU.
 
-**What you share:** while the test runs, the host can see your car's identification number (VIN), location, mileage, battery level, and the charges of the past 12 months with their places. Only do this with someone you trust. The app can only read. It cannot lock, start or change anything on the car.
+**What you share:** while the test runs, the host can see your car's identification number (VIN), location, mileage, battery level, and the charges of about the last 60 days with their places. Only do this with someone you trust. The app can only read. It cannot lock, start or change anything on the car.
 
 1. Read BMW's CarData terms in the customer portal, and check that you are happy with this use.
 2. Sign in to the My BMW or My MINI website, open your car and choose **BMW CarData**.
@@ -42,7 +42,7 @@ node --env-file=.env /path/to/opentelematics/apps/node/dist/index.js
 - [ ] After a drive: the distance is right.
 - [ ] While charging: the app shows it within about 40 minutes.
 - [ ] A day after a charge: exact times, energy from the grid and the right battery levels.
-- [ ] After three or four days: charges from the past year have appeared under **Charging & Receipts**, without duplicates. **BMW Setup** shows the progress and any error.
+- [ ] After a day: charges from about the last 60 days have appeared under **Charging & Receipts**, without duplicates. **BMW Setup** shows the progress and any error.
 - [ ] No "limit is used up" message.
 
 Report the model, year and country, what was wrong or missing, and any error text. **Leave out the VIN, location, client ID and codes.**

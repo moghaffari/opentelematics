@@ -72,6 +72,14 @@ export interface ChargeRecord {
  * Adding a new OEM or aggregator only requires implementing this interface
  * and registering it with `ProviderRegistry`.
  */
+/** The maker has no charging history from so long ago. */
+export class ChargeHistoryLimitError extends Error {
+  constructor(message = 'The maker does not give charging history from so long ago') {
+    super(message);
+    this.name = 'ChargeHistoryLimitError';
+  }
+}
+
 export interface VehicleProvider {
   readonly id: string;
   readonly name: string;
@@ -91,7 +99,12 @@ export interface VehicleProvider {
   /** Must NOT wake a sleeping vehicle. */
   getOnlineState(vehicle: VehicleRef): Promise<VehicleOnlineState>;
   getSnapshot(vehicle: VehicleRef, opts?: SnapshotOptions): Promise<CanonicalSnapshot>;
-  /** Finished charges that started in the period; the app reads it about once a day. */
+  /** How far back the maker gives charging history; without it, the app asks for a year. */
+  readonly chargeHistoryMaxAgeMs?: number;
+  /**
+   * Finished charges that started in the period; the app reads it about once a day. Throws
+   * `ChargeHistoryLimitError` when the period begins before the maker's oldest records.
+   */
   getChargeHistory?(
     vehicle: VehicleRef,
     period: { from: number; to: number },
