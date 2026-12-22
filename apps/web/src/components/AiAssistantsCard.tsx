@@ -32,6 +32,15 @@ export const AI_SHARING_SCOPES: { scope: string; label: string; detail: string }
 ];
 
 type Preset = 'cloud' | 'local';
+const PRESETS = [
+  ['cloud', 'Cloud AI', 'Basic data only'],
+  ['local', 'Local AI', 'Everything, for a model on your own computer'],
+] as const;
+
+function presetScopes(preset: Preset): string[] {
+  const shared = preset === 'local' ? AI_SHARING_SCOPES : [];
+  return [...AI_BASIC_SCOPES, ...shared].map((s) => s.scope);
+}
 
 /**
  * MCP on/off, its limits, and AI assistant tokens. Hidden when the user cannot read the
@@ -49,7 +58,6 @@ export function AiAssistantsCard({
   const [perDay, setPerDay] = useState('');
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<Set<string>>(new Set(AI_BASIC_SCOPES.map((s) => s.scope)));
-  const [preset, setPreset] = useState<Preset>('cloud');
   const [expiryDays, setExpiryDays] = useState('90');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +75,12 @@ export function AiAssistantsCard({
       })
       .catch(() => setConfig(null));
   }, []);
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(null), 3000);
+    return () => clearTimeout(timer);
+  }, [message]);
 
   if (config === null) return null;
 
@@ -92,9 +106,7 @@ export function AiAssistantsCard({
   }
 
   function applyPreset(next: Preset) {
-    setPreset(next);
-    const base = AI_BASIC_SCOPES.map((s) => s.scope);
-    setScopes(new Set(next === 'local' ? [...base, ...AI_SHARING_SCOPES.map((s) => s.scope)] : base));
+    setScopes(new Set(presetScopes(next)));
   }
 
   function toggle(scope: string) {
@@ -112,14 +124,13 @@ export function AiAssistantsCard({
     setError(null);
     setRawToken(null);
     try {
-      const days = Number(expiryDays);
       const res = await api.createApiToken({
         name: name.trim(),
         kind: 'ai',
         scopes: [...AI_BASIC_SCOPES, ...AI_SHARING_SCOPES]
           .map((s) => s.scope)
           .filter((s) => scopes.has(s)),
-        expiresInDays: Number.isInteger(days) && days >= 1 ? days : 90,
+        expiresInDays: Number(expiryDays),
       });
       onTokenCreated(res.token);
       setRawToken(res.rawToken);
@@ -138,6 +149,14 @@ export function AiAssistantsCard({
   }
 
   const hasBasic = AI_BASIC_SCOPES.some((s) => scopes.has(s.scope));
+  // The preset whose boxes are ticked right now; none after changing them by hand
+  const preset =
+    PRESETS.map(([id]) => id).find((id) => {
+      const wanted = presetScopes(id);
+      return wanted.length === scopes.size && wanted.every((s) => scopes.has(s));
+    }) ?? null;
+  const expiresInDays = Number(expiryDays);
+  const expiryValid = Number.isInteger(expiresInDays) && expiresInDays >= 1 && expiresInDays <= 365;
   const sharing = AI_SHARING_SCOPES.filter((s) => scopes.has(s.scope));
 
   return (
@@ -213,18 +232,12 @@ export function AiAssistantsCard({
         className="space-y-3 bg-zinc-950/60 border border-zinc-800/80 rounded-xl p-3.5"
       >
         <div className="text-xs font-semibold text-zinc-200">New AI assistant token</div>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Preset">
-          {(
-            [
-              ['cloud', 'Cloud AI', 'Basic data only'],
-              ['local', 'Local AI', 'Everything, for a model on your own computer'],
-            ] as const
-          ).map(([id, label, hint]) => (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Preset">
+          {PRESETS.map(([id, label, hint]) => (
             <button
               key={id}
               type="button"
-              role="radio"
-              aria-checked={preset === id}
+              aria-pressed={preset === id}
               onClick={() => applyPreset(id)}
               className={`px-3 py-1.5 rounded-lg border text-xs cursor-pointer ${
                 preset === id
@@ -237,7 +250,7 @@ export function AiAssistantsCard({
             </button>
           ))}
         </div>
-        {preset === 'local' && (
+        {sharing.length > 0 && (
           <p className="flex items-start gap-1.5 text-[11px] text-amber-300">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden />
             Only for a model running on your own computer. Some chat apps still send your
@@ -302,10 +315,11 @@ export function AiAssistantsCard({
               className="w-20 px-2 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-100"
             />
             days
+            {!expiryValid && <span className="text-rose-400">Enter 1 to 365</span>}
           </label>
           <button
             type="submit"
-            disabled={busy || !name.trim() || !hasBasic}
+            disabled={busy || !name.trim() || !hasBasic || !expiryValid}
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-zinc-950 font-semibold text-xs cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />

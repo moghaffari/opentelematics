@@ -247,3 +247,47 @@ describe('SmartcarProvider read-only behavior & privacy', () => {
 
 // Run reusable Provider Conformance Suite against mocked SmartcarProvider
 runProviderConformanceSuite('SmartcarProvider', () => createMockSmartcarProvider().provider);
+
+describe('Smartcar outbound request hardening', () => {
+  it('rejects base URLs that are not public HTTPS', () => {
+    for (const baseUrl of ['http://api.smartcar.com', 'https://127.0.0.1', 'https://x.internal']) {
+      expect(() => new SmartcarProvider({ accessToken: 't', baseUrl })).toThrow();
+    }
+  });
+
+  it('refuses redirects, sets a timeout and shortens upstream errors', async () => {
+    const inits: Array<RequestInit | undefined> = [];
+    const failing: typeof fetch = async (_input, init) => {
+      inits.push(init);
+      return new Response('x'.repeat(5000), { status: 400 });
+    };
+    const provider = new SmartcarProvider({ accessToken: 't', fetch: failing });
+    const ref = { id: 'v', externalId: 'v' } as Parameters<typeof provider.getSnapshot>[0];
+    const creds = { clientId: 'c', clientSecret: 's' };
+    const attempts = [
+      () => provider.listVehicles(),
+      () => provider.getOnlineState(ref),
+      () => provider.getSnapshot(ref),
+      () => exchangeSmartcarCode({ ...creds, code: 'c', redirectUri: 'https://a.example/cb' }, failing),
+      () => refreshSmartcarToken({ ...creds, refreshToken: 'r' }, failing),
+    ];
+    for (const attempt of attempts) {
+      const err = (await attempt().then(() => null, (e: unknown) => e)) as Error;
+      expect(err.message.length).toBeLessThan(700);
+    }
+    expect(inits.length).toBeGreaterThanOrEqual(attempts.length);
+    for (const init of inits) {
+      expect(init?.redirect).toBe('error');
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+    }
+  });
+
+  it('drops scopes that are not read-only from the authorize URL', () => {
+    const base = { clientId: 'c', redirectUri: 'https://a.example/cb', state: 's' };
+    const url = new URL(
+      buildSmartcarAuthorizeUrl({ ...base, scopes: ['read_battery', 'control_security'] as never }),
+    );
+    expect(url.searchParams.get('scope')).toBe('read_battery');
+    expect(() => buildSmartcarAuthorizeUrl({ ...base, scopes: ['control_security'] as never })).toThrow();
+  });
+});

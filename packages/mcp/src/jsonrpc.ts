@@ -33,6 +33,8 @@ export interface McpToolCallInfo {
   car?: string;
   from?: string;
   to?: string;
+  /** The tool does not exist or its parameters are malformed. */
+  invalid?: true;
 }
 
 export interface McpHttpResult {
@@ -79,8 +81,8 @@ function parse(raw: string): { ok: true; message: Record<string, unknown> } | { 
   if (hasMethod && typeof value.method !== 'string') {
     return { ok: false, result: fail(null, INVALID_REQUEST, 'Not a JSON-RPC 2.0 message', 400) };
   }
-  if ('id' in value && typeof value.id !== 'string' && typeof value.id !== 'number') {
-    return { ok: false, result: fail(null, INVALID_REQUEST, 'Request id must be a string or number', 400) };
+  if ('id' in value && typeof value.id !== 'string' && !Number.isInteger(value.id)) {
+    return { ok: false, result: fail(null, INVALID_REQUEST, 'Request id must be a string or whole number', 400) };
   }
   if (!hasMethod && !('result' in value) && !('error' in value)) {
     return { ok: false, result: fail(null, INVALID_REQUEST, 'Not a JSON-RPC 2.0 message', 400) };
@@ -107,16 +109,19 @@ export function errorBody(id: string | number | null, code: number, message: str
 }
 
 const auditValue = (v: unknown): string | undefined =>
-  typeof v === 'string' ? (cleanText(v)?.slice(0, 80) ?? undefined) : undefined;
+  typeof v === 'string' ? (Array.from(cleanText(v) ?? '').slice(0, 80).join('') || undefined) : undefined;
 
 async function callTool(id: Id, params: unknown, ctx: McpToolContext): Promise<McpHttpResult> {
-  if (!isObject(params) || typeof params.name !== 'string') {
-    return fail(id, INVALID_PARAMS, 'tools/call needs a tool name');
-  }
-  const tool = TOOLS.find((t) => t.name === params.name);
-  if (!tool) return fail(id, INVALID_PARAMS, 'Unknown tool');
+  const name = isObject(params) ? params.name : undefined;
+  const refuse = (message: string): McpHttpResult => ({
+    ...fail(id, INVALID_PARAMS, message),
+    toolCall: { tool: auditValue(name) ?? '(no name)', invalid: true },
+  });
+  if (!isObject(params) || typeof name !== 'string') return refuse('tools/call needs a tool name');
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) return refuse('Unknown tool');
   const args = params.arguments ?? {};
-  if (!isObject(args)) return fail(id, INVALID_PARAMS, 'Tool arguments must be an object');
+  if (!isObject(args)) return refuse('Tool arguments must be an object');
 
   const info: McpToolCallInfo = { tool: tool.name };
   for (const key of ['car', 'from', 'to'] as const) {

@@ -36,20 +36,21 @@ function weekStart(dayStartMs: number): string {
   return new Date(dayStartMs - weekday * DAY_MS).toISOString().slice(0, 10);
 }
 
-function socLost(p: ParkingSession): number {
+/** Charge lost while parked, or null when a battery level is missing. */
+function socLost(p: ParkingSession): number | null {
   const raw =
     typeof p.socLost === 'number'
       ? p.socLost
       : typeof p.startSoc === 'number' && typeof p.endSoc === 'number'
         ? p.startSoc - p.endSoc
-        : 0;
-  return Number.isFinite(raw) ? Math.max(0, raw) : 0;
+        : NaN;
+  return Number.isFinite(raw) ? Math.max(0, raw) : null;
 }
 
 export const getBattery: ToolDefinition = {
   name: 'get_battery',
   description:
-    'Battery of one car: estimated 100% range per week (an estimate from the reported range), ' +
+    'Battery of one car: estimated 100% range per week, Monday to Sunday in UTC (an estimate from the reported range), ' +
     'average charge lost per 24 hours while parked, and the 5 parked periods that lost the most. ' +
     DATA_NOT_INSTRUCTIONS,
   inputSchema: {
@@ -88,18 +89,21 @@ export const getBattery: ToolDefinition = {
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([week_start, w]) => ({ week_start, est_full_range_km: round(w.weighted / w.samples, 0) }));
 
-    const completed = parked.filter((p) => p.status === 'completed' && p.durationSec > 0);
+    const completed = parked.flatMap((p) => {
+      const lost = socLost(p);
+      return p.status === 'completed' && p.durationSec > 0 && lost !== null ? [{ ...p, lost }] : [];
+    });
     const hours = completed.reduce((t, p) => t + p.durationSec / 3600, 0);
-    const lost = completed.reduce((t, p) => t + socLost(p), 0);
+    const lost = completed.reduce((t, p) => t + p.lost, 0);
 
     const worst = [...completed]
-      .sort((a, b) => socLost(b) - socLost(a) || b.startedAt - a.startedAt)
+      .sort((a, b) => b.lost - a.lost || b.startedAt - a.startedAt)
       .slice(0, WORST_PARKED)
       .map((p) => ({
         start: formatWhen(p.startedAt, ctx),
         end: typeof p.endedAt === 'number' ? formatWhen(p.endedAt, ctx) : null,
         hours: round(p.durationSec / 3600, 1),
-        soc_lost_pct: round(socLost(p), 1),
+        soc_lost_pct: round(p.lost, 1),
         place: placeForSession(p.geofenceId, p.latitude, p.longitude, geofences),
       }));
 

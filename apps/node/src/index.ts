@@ -9,6 +9,7 @@ import {
   ProviderRegistry,
   VehicleStateMachine,
   isUsableProductionSecret,
+  SHARED_SECRET_WARNING,
 } from '@opentelematics/core';
 import { SimulatorProvider } from '@opentelematics/provider-simulator';
 import {
@@ -29,6 +30,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createGuardedFetch } from './guarded-fetch.js';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -82,6 +84,13 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  if (!demoMode && rawEncKey === rawSessSecret) console.warn(SHARED_SECRET_WARNING);
+  if (trustProxy && !process.env.PUBLIC_BASE_URL?.trim()) {
+    console.warn(
+      '[opentelematics] TRUST_PROXY is on but PUBLIC_BASE_URL is not set. Set it to the public https address, so sign-in and onboarding links can be checked.',
+    );
+  }
+
   const encryptionKey =
     rawEncKey || 'opentelematics-demo-ephemeral-encryption-key-not-for-prod';
   const sessionSecret =
@@ -106,6 +115,7 @@ async function main(): Promise<void> {
   const storage = new SqliteStorageAdapter(driver);
   await ensureUniqueVehicleNames(storage);
 
+  const fetchImpl = createGuardedFetch();
   const providers = new ProviderRegistry();
   let simulator: SimulatorProvider | undefined;
   if (demoMode) {
@@ -116,7 +126,7 @@ async function main(): Promise<void> {
 
   // Load real Tesla Fleet API provider if OAuth credentials are stored in SQLite
   try {
-    const teslaProvider = await loadTeslaProviderFromStorage(storage, encryptionKey);
+    const teslaProvider = await loadTeslaProviderFromStorage(storage, encryptionKey, fetchImpl);
     if (teslaProvider) {
       providers.register(teslaProvider);
     }
@@ -126,7 +136,7 @@ async function main(): Promise<void> {
 
   // Load Volvo Connected Vehicle API provider if OAuth credentials are stored in SQLite
   try {
-    const volvoProvider = await loadVolvoProviderFromStorage(storage, encryptionKey);
+    const volvoProvider = await loadVolvoProviderFromStorage(storage, encryptionKey, fetchImpl);
     if (volvoProvider) {
       providers.register(volvoProvider);
     }
@@ -140,6 +150,7 @@ async function main(): Promise<void> {
       new GoogleOAuthProvider({
         clientId: process.env.GOOGLE_CLIENT_ID,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+        fetchImpl,
       }),
     );
   }
@@ -148,6 +159,7 @@ async function main(): Promise<void> {
       new GitHubOAuthProvider({
         clientId: process.env.GITHUB_CLIENT_ID,
         clientSecret: process.env.GITHUB_CLIENT_SECRET,
+        fetchImpl,
       }),
     );
   }
@@ -171,6 +183,7 @@ async function main(): Promise<void> {
     publicOrigin,
     setupToken: process.env.SETUP_TOKEN?.trim() || undefined,
     trustProxy,
+    fetchImpl,
   };
 
   const apiApp = createApp(deps);

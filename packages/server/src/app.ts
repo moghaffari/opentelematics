@@ -24,7 +24,8 @@ import {
   generateTotpSecret,
   groupRoadTrips,
   hashPassword,
-  isValidTimeZone,
+  canonicalTimeZone,
+  MAX_VEHICLE_NAME_LENGTH,
   normalizeVehicleName,
   hashRecoveryCode,
   hashToken,
@@ -126,6 +127,7 @@ import { computeTaxReport } from './tax-report.js';
 import {
   MAX_MESSAGE_BYTES,
   SUPPORTED_PROTOCOL_VERSIONS,
+  cleanText,
   handleMcpMessage,
   errorBody,
   isToolCall,
@@ -220,6 +222,12 @@ export const AI_SHARING_SCOPES: readonly string[] = [
 const AI_SCOPE_SET = new Set([...AI_BASE_SCOPES, ...AI_SHARING_SCOPES]);
 const AI_TOKEN_DEFAULT_TTL_DAYS = 90;
 const MCP_PATH = '/api/mcp';
+/** Longest an event stream stays open before the client must prove its access again. */
+const MAX_STREAM_AGE_MS = 3_600_000;
+/** MCP calls other than tool calls (listing tools, pings) allowed per AI token per minute. */
+const MCP_OTHER_CALLS_PER_MINUTE = 60;
+const MAX_NOTES_LENGTH = 4000;
+const MAX_SHORT_TEXT_LENGTH = 200;
 const MCP_SERVER_VERSION = '0.1.0';
 // Valid 100k-iteration PBKDF2-SHA256 dummy hash to equalize login timing for unknown emails ([MED-08])
 const DUMMY_PBKDF2_HASH =
@@ -335,6 +343,20 @@ function verifyReceiptMagicBytes(mime: string, base64Body: string): boolean {
   }
 }
 
+const tooLong = (text: string | null, max: number): boolean => text !== null && text.length > max;
+
+function hostOf(origin: string): string | null {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return null;
+  }
+}
+
+function textTooLong(c: Context<AppEnv>, field: string, max: number): Response {
+  return c.json({ error: 'TEXT_TOO_LONG', message: `${field} must be at most ${max} characters` }, 400);
+}
+
 function parseCookieValue(cookieHeader: string | undefined, name: string): string | null {
   if (!cookieHeader) return null;
   const parts = cookieHeader.split(';');
@@ -385,11 +407,7 @@ function createDemoUserView(now: number): AuthUserView {
 
 function extractBearerToken(c: Context<AppEnv>): string | null {
   const authHeader = c.req.header('Authorization') ?? c.req.header('authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice(7).trim();
-    if (token) return token;
-  }
-  return null;
+  return /^bearer\s+(\S+)\s*$/i.exec(authHeader ?? '')?.[1] ?? null;
 }
 
 function getClientIp(
@@ -397,7 +415,8 @@ function getClientIp(
   runtime: string,
   trustProxy: boolean,
 ): string {
-  // [HIGH-06] Trust CF-Connecting-IP ONLY on Cloudflare Workers; trust XFF/X-Real-IP on Node only when opted in
+  // [HIGH-06] Trust CF-Connecting-IP ONLY on Cloudflare Workers; trust XFF on Node only when opted in.
+  // X-Real-IP is ignored: proxies often pass a client's own value through
   if (runtime === 'cloudflare') {
     const cfIp = c.req.header('CF-Connecting-IP') ?? c.req.header('cf-connecting-ip');
     if (cfIp) return cfIp.trim();
@@ -409,8 +428,6 @@ function getClientIp(
       const nearest = xff.split(',').at(-1)?.trim();
       if (nearest) return nearest;
     }
-    const realIp = c.req.header('X-Real-IP') ?? c.req.header('x-real-ip');
-    if (realIp) return realIp.trim();
   }
   // @hono/node-server exposes the raw request, so direct clients are limited individually
   const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
@@ -504,6 +521,18 @@ export function requirePatScope(scope: string): MiddlewareHandler<AppEnv> {
   };
 }
 
+/** The origin of PUBLIC_BASE_URL. A missing scheme means https, the only one that works in public. */
+export function normalizePublicOrigin(raw: string | undefined): string | undefined {
+  const value = raw?.trim();
+  if (!value) return undefined;
+  try {
+    return new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`).origin;
+  } catch {
+    console.warn('[opentelematics] PUBLIC_BASE_URL is not a valid address and is ignored');
+    return undefined;
+  }
+}
+
 export function createApp(deps: ServerDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
@@ -513,7 +542,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
   const allowedOAuthEmails = new Set(
     (deps.allowedOAuthEmails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean),
   );
-  const publicOrigin = deps.publicOrigin?.trim().replace(/\/+$/, '') || undefined;
+  const publicOrigin = normalizePublicOrigin(deps.publicOrigin);
   const nowFn = deps.now ?? (() => Date.now());
   const fetchImpl: typeof fetch = deps.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   const costGovernor = deps.costGovernor ?? new CostGovernor();
@@ -548,7 +577,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
     c.header('Permissions-Policy', 'geolocation=(), camera=(), microphone=()');
     c.header(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org; connect-src 'self' wss:; frame-ancestors 'none'",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     );
     c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     if (c.req.path.startsWith('/api/') && c.req.path !== '/api/events/stream') {
@@ -674,6 +703,12 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
   // ---------------------------------------------------------------------------
   // Default-Deny Authentication + Mandatory MFA + Authorization Gate on /api/*
   // ---------------------------------------------------------------------------
+
+  // Tells MCP clients to ask for a token instead of trying an OAuth sign-in
+  app.use(MCP_PATH, async (c, next) => {
+    await next();
+    if (c.res.status === 401) c.header('WWW-Authenticate', 'Bearer');
+  });
 
   app.use('/api/*', async (c, next) => {
     const method = c.req.method;
@@ -848,7 +883,13 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
     }
 
     // [HIGH-10] Check server-side JWT revocation list
-    if (claims.jti && (await deps.storage.isSessionJtiRevoked(claims.jti, now))) {
+    if (
+      claims.jti &&
+      (await deps.storage.isSessionJtiRevoked(claims.jti, now, {
+        userId: claims.sub,
+        issuedAtSec: claims.iat,
+      }))
+    ) {
       return c.json(
         { error: 'TOKEN_REVOKED', message: 'Session token has been revoked' },
         401,
@@ -1164,6 +1205,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
     const redirectUri = `${origin}/api/auth/oauth/${encodeURIComponent(providerId)}/callback`;
     const now = nowFn();
     const nonce = crypto.randomUUID();
+    const { codeVerifier, codeChallenge } = await generatePkcePair();
 
     // Sign a short-lived CSRF state token bound to an HttpOnly cookie ([HIGH-07])
     const state = await signSessionToken(
@@ -1180,10 +1222,10 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
     const isHttps = origin.startsWith('https://');
     c.header(
       'Set-Cookie',
-      `ot_oauth_state=${encodeURIComponent(nonce)}; HttpOnly; SameSite=Lax; Path=/api/auth/oauth; Max-Age=600${isHttps ? '; Secure' : ''}`,
+      `ot_oauth_state=${encodeURIComponent(`${nonce}.${codeVerifier}`)}; HttpOnly; SameSite=Lax; Path=/api/auth/oauth; Max-Age=600${isHttps ? '; Secure' : ''}`,
     );
 
-    const authorizeUrl = provider.buildAuthorizeUrl(state, redirectUri);
+    const authorizeUrl = provider.buildAuthorizeUrl(state, redirectUri, { codeChallenge });
     return c.redirect(authorizeUrl, 302);
   });
 
@@ -1212,7 +1254,9 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       providerId?: string;
       nonce?: string;
     }>(state, deps.sessionSecret, now);
-    const cookieNonce = parseCookieValue(c.req.header('Cookie') ?? c.req.header('cookie'), 'ot_oauth_state');
+    const [cookieNonce, codeVerifier] = (
+      parseCookieValue(c.req.header('Cookie') ?? c.req.header('cookie'), 'ot_oauth_state') ?? ''
+    ).split('.');
 
     if (
       !stateClaims ||
@@ -1220,13 +1264,14 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       stateClaims.providerId !== providerId ||
       !stateClaims.nonce ||
       !cookieNonce ||
+      !codeVerifier ||
       cookieNonce !== stateClaims.nonce
     ) {
       return c.json({ error: 'INVALID_STATE', message: 'Invalid or expired OAuth state' }, 400);
     }
 
     const redirectUri = `${origin}/api/auth/oauth/${encodeURIComponent(providerId)}/callback`;
-    const identity = await provider.exchangeCode(code, redirectUri);
+    const identity = await provider.exchangeCode(code, redirectUri, { codeVerifier });
     // Fail closed: the email decides who may register, so only a provider-verified one counts.
     if (identity.emailVerified !== true) {
       return c.json({ error: 'EMAIL_NOT_VERIFIED', message: 'The sign-in provider has not verified this email' }, 403);
@@ -1293,6 +1338,59 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
     return c.redirect(`/#auth-callback?${hashParams.toString()}`, 302);
   });
 
+  /** Limits code guesses per user, in addition to per IP ([CRIT-03]). Returns the 429, if any. */
+  async function limitMfaAttempts(c: Context<AppEnv>, userId: string): Promise<Response | null> {
+    const limit = await deps.storage.consumeRateLimit(
+      `mfa-user:${userId}`,
+      rateLimitMax,
+      rateLimitWindowMs,
+      nowFn(),
+    );
+    if (limit.allowed) return null;
+    c.header('Retry-After', String(limit.retryAfterSec));
+    return c.json(
+      {
+        error: 'RATE_LIMITED',
+        message: 'Too many verification attempts. Please try again later.',
+        retryAfterSec: limit.retryAfterSec,
+      },
+      429,
+    );
+  }
+
+  /** Checks a code from the user's current device or a recovery code, and uses it up. */
+  async function checkCurrentMfaCode(
+    user: User,
+    code: string,
+    now: number,
+  ): Promise<'ok' | 'invalid' | 'replayed'> {
+    if (!code || !user.mfaSecretEncrypted) return 'invalid';
+    const secret = await decryptAesGcm(user.mfaSecretEncrypted, deps.encryptionKey);
+    const totp = await verifyTotpCodeWithStep(secret, code, { timestampMs: now });
+    if (totp.valid && totp.matchedStep !== null) {
+      // [HIGH-10] Reject replayed TOTP codes within the same 30-second step
+      return (await deps.storage.recordTotpStepIfNewer(user.id, totp.matchedStep, now))
+        ? 'ok'
+        : 'replayed';
+    }
+    if (!user.mfaRecoveryHashesJson) return 'invalid';
+    let hashes: string[];
+    try {
+      hashes = JSON.parse(user.mfaRecoveryHashesJson) as string[];
+    } catch {
+      return 'invalid';
+    }
+    const recovery = await verifyRecoveryCode(code, hashes);
+    if (!recovery.valid) return 'invalid';
+    await deps.storage.updateUserMfa(user.id, {
+      mfaEnabled: true,
+      mfaSecretEncrypted: user.mfaSecretEncrypted,
+      mfaRecoveryHashesJson: JSON.stringify(hashes.filter((_, idx) => idx !== recovery.matchedIndex)),
+      updatedAt: now,
+    });
+    return 'ok';
+  }
+
   app.post('/api/auth/mfa/enroll', async (c) => {
     const userId = c.get('userId')!;
     const user = await deps.storage.getUserById(userId);
@@ -1308,18 +1406,35 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       );
     }
 
+    const now = nowFn();
+    if (user.mfaEnabled) {
+      const limited = await limitMfaAttempts(c, userId);
+      if (limited) return limited;
+      const body = (await c.req.json().catch(() => null)) as { code?: unknown } | null;
+      const code = typeof body?.code === 'string' ? body.code.trim() : '';
+      const check = await checkCurrentMfaCode(user, code, now);
+      if (check !== 'ok') {
+        return c.json(
+          {
+            error: check === 'replayed' ? 'TOTP_REPLAYED' : 'INVALID_MFA_CODE',
+            message: 'Replacing the MFA device needs a new code from the current one, or a recovery code',
+          },
+          401,
+        );
+      }
+    }
+
     const secret = generateTotpSecret();
     const encryptedSecret = await encryptAesGcm(secret, deps.encryptionKey);
     const recoveryCodes = generateRecoveryCodes(8);
     const recoveryHashes = await Promise.all(recoveryCodes.map((code) => hashRecoveryCode(code)));
-    const now = nowFn();
 
-    await deps.storage.updateUserMfa(user.id, {
-      mfaEnabled: user.mfaEnabled,
-      mfaSecretEncrypted: encryptedSecret,
-      mfaRecoveryHashesJson: JSON.stringify(recoveryHashes),
-      updatedAt: now,
-    });
+    // The current device keeps working until a code from the new one confirms it
+    await deps.storage.setPendingMfa(
+      user.id,
+      { secretEncrypted: encryptedSecret, recoveryHashesJson: JSON.stringify(recoveryHashes) },
+      now,
+    );
     await recordAudit(c, 'auth.mfa_enroll', `user:${user.id}`, 'TOTP MFA enrollment initiated');
 
     const otpauthUri = buildTotpUri({
@@ -1337,58 +1452,47 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
 
   app.post('/api/auth/mfa/verify', async (c) => {
     const userId = c.get('userId')!;
-
-    // Dual-key rate limit on userId in addition to IP ([CRIT-03])
-    const userRl = await deps.storage.consumeRateLimit(
-      `mfa-user:${userId}`,
-      rateLimitMax,
-      rateLimitWindowMs,
-      nowFn(),
-    );
-    if (!userRl.allowed) {
-      c.header('Retry-After', String(userRl.retryAfterSec));
-      return c.json(
-        {
-          error: 'RATE_LIMITED',
-          message: 'Too many verification attempts. Please try again later.',
-          retryAfterSec: userRl.retryAfterSec,
-        },
-        429,
-      );
-    }
+    const limited = await limitMfaAttempts(c, userId);
+    if (limited) return limited;
 
     const user = await deps.storage.getUserById(userId);
     if (!user) {
       return c.json({ error: 'USER_NOT_FOUND', message: 'User not found' }, 404);
     }
 
-    if (!user.mfaSecretEncrypted) {
+    // Before MFA is on, any session may confirm the new device; later only a verified one may
+    const pending =
+      !user.mfaEnabled || c.get('mfaVerified') ? (user.mfaPendingSecretEncrypted ?? null) : null;
+    if (!user.mfaSecretEncrypted && !pending) {
       return c.json(
         { error: 'MFA_NOT_ENROLLED', message: 'Enroll MFA first via /api/auth/mfa/enroll' },
         400,
       );
     }
 
-    const body = (await c.req.json().catch(() => null)) as { code?: string } | null;
-    const code = body?.code?.trim();
+    const body = (await c.req.json().catch(() => null)) as { code?: unknown } | null;
+    const code = typeof body?.code === 'string' ? body.code.trim() : '';
     if (!code) {
       return c.json({ error: 'INVALID_CODE', message: 'Verification code is required' }, 400);
     }
 
     const now = nowFn();
-    const secret = await decryptAesGcm(user.mfaSecretEncrypted, deps.encryptionKey);
-    const totpResult = await verifyTotpCodeWithStep(secret, code, { timestampMs: now });
-    let verified = false;
-    let updatedRecoveryJson = user.mfaRecoveryHashesJson;
-
-    if (totpResult.valid && totpResult.matchedStep !== null) {
-      // [HIGH-10] Reject replayed TOTP codes within the same 30-second step
-      const isFreshStep = await deps.storage.recordTotpStepIfNewer(
-        user.id,
-        totpResult.matchedStep,
-        now,
-      );
-      if (!isFreshStep) {
+    let confirmed = false;
+    if (pending) {
+      const secret = await decryptAesGcm(pending, deps.encryptionKey);
+      const totp = await verifyTotpCodeWithStep(secret, code, { timestampMs: now });
+      if (totp.valid && totp.matchedStep !== null) {
+        confirmed = await deps.storage.confirmPendingMfa(user.id, pending, {
+          signOutOthers: user.mfaEnabled,
+          now,
+        });
+        // Uses up this code, so it cannot also sign someone in
+        if (confirmed) await deps.storage.recordTotpStepIfNewer(user.id, totp.matchedStep, now);
+      }
+    }
+    if (!confirmed) {
+      const check = await checkCurrentMfaCode(user, code, now);
+      if (check === 'replayed') {
         return c.json(
           {
             error: 'TOTP_REPLAYED',
@@ -1397,25 +1501,9 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
           401,
         );
       }
-      verified = true;
-    }
-
-    if (!verified && user.mfaRecoveryHashesJson) {
-      try {
-        const hashes = JSON.parse(user.mfaRecoveryHashesJson) as string[];
-        const recResult = await verifyRecoveryCode(code, hashes);
-        if (recResult.valid) {
-          verified = true;
-          const remaining = hashes.filter((_, idx) => idx !== recResult.matchedIndex);
-          updatedRecoveryJson = JSON.stringify(remaining);
-        }
-      } catch {
-        // ignore malformed JSON
+      if (check === 'invalid') {
+        return c.json({ error: 'INVALID_MFA_CODE', message: 'Invalid TOTP or recovery code' }, 401);
       }
-    }
-
-    if (!verified) {
-      return c.json({ error: 'INVALID_MFA_CODE', message: 'Invalid TOTP or recovery code' }, 401);
     }
 
     // Revoke the consumed pre-MFA token jti so it cannot be replayed ([HIGH-10])
@@ -1425,19 +1513,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       await deps.storage.revokeSessionJti(preJti, preExp * 1000, now);
     }
 
-    await deps.storage.updateUserMfa(user.id, {
-      mfaEnabled: true,
-      mfaSecretEncrypted: user.mfaSecretEncrypted,
-      mfaRecoveryHashesJson: updatedRecoveryJson,
-      updatedAt: now,
-    });
-
-    const updatedUser: User = {
-      ...user,
-      mfaEnabled: true,
-      mfaRecoveryHashesJson: updatedRecoveryJson,
-      updatedAt: now,
-    };
+    const updatedUser: User = { ...user, mfaEnabled: true, updatedAt: now };
 
     const upgradedToken = await signSessionToken<SessionPayload>(
       {
@@ -2487,24 +2563,13 @@ function validateOnboardingRedirectUri(
 
     let nextDisplayName = existing.displayName;
     if (body.displayName !== undefined) {
-      if (typeof body.displayName !== 'string' || body.displayName.trim().length === 0 || body.displayName.trim().length > 80) {
+      if (typeof body.displayName !== 'string' || body.displayName.trim().length === 0 || body.displayName.trim().length > MAX_VEHICLE_NAME_LENGTH) {
         return c.json(
           { error: 'INVALID_REQUEST', message: 'displayName must be a non-empty string (max 80 chars)' },
           400,
         );
       }
       nextDisplayName = body.displayName.trim();
-      // Names are how people and AI assistants pick a car, so they must be unique.
-      const wanted = normalizeVehicleName(nextDisplayName);
-      const clash = (await deps.storage.listVehicles()).some(
-        (other) => other.id !== id && normalizeVehicleName(other.displayName) === wanted,
-      );
-      if (clash) {
-        return c.json(
-          { error: 'DUPLICATE_NAME', message: 'Another vehicle already has this name' },
-          409,
-        );
-      }
     }
 
     let nextModel = existing.model;
@@ -2526,6 +2591,20 @@ function validateOnboardingRedirectUri(
         nextColor = body.color.trim();
       } else {
         return c.json({ error: 'INVALID_REQUEST', message: 'color must be a string (max 40 chars) or null' }, 400);
+      }
+    }
+
+    // Names are how people and AI assistants pick a car, so a new one must be unique.
+    const wanted = normalizeVehicleName(nextDisplayName);
+    if (wanted !== normalizeVehicleName(existing.displayName)) {
+      const clash = (await deps.storage.listVehicles()).some(
+        (other) => other.id !== id && normalizeVehicleName(other.displayName) === wanted,
+      );
+      if (clash) {
+        return c.json(
+          { error: 'DUPLICATE_NAME', message: 'Another vehicle already has this name' },
+          409,
+        );
       }
     }
 
@@ -2742,6 +2821,7 @@ function validateOnboardingRedirectUri(
     }
     if (body.notes !== undefined) {
       patch.notes = body.notes === null ? null : String(body.notes);
+      if (tooLong(patch.notes, MAX_NOTES_LENGTH)) return textTooLong(c, 'notes', MAX_NOTES_LENGTH);
     }
 
     await deps.storage.updateDriveLogbook(driveId, patch);
@@ -2872,6 +2952,9 @@ function validateOnboardingRedirectUri(
     }
     if (body.tariffName !== undefined) {
       patch.tariffName = body.tariffName === null ? null : String(body.tariffName);
+      if (tooLong(patch.tariffName, MAX_SHORT_TEXT_LENGTH)) {
+        return textTooLong(c, 'tariffName', MAX_SHORT_TEXT_LENGTH);
+      }
     }
     if (body.tag !== undefined) {
       if (!VALID_TAGS.has(body.tag)) {
@@ -2884,9 +2967,13 @@ function validateOnboardingRedirectUri(
     }
     if (body.notes !== undefined) {
       patch.notes = body.notes === null ? null : String(body.notes);
+      if (tooLong(patch.notes, MAX_NOTES_LENGTH)) return textTooLong(c, 'notes', MAX_NOTES_LENGTH);
     }
     if (body.invoiceNumber !== undefined) {
       patch.invoiceNumber = body.invoiceNumber === null ? null : String(body.invoiceNumber);
+      if (tooLong(patch.invoiceNumber, MAX_SHORT_TEXT_LENGTH)) {
+        return textTooLong(c, 'invoiceNumber', MAX_SHORT_TEXT_LENGTH);
+      }
     }
     if (body.receiptFilename !== undefined) {
       patch.receiptFilename =
@@ -3863,6 +3950,15 @@ function validateOnboardingRedirectUri(
   app.get('/api/events/stream', requireAuthorized(), requirePatScope('read:stream'), (c) => {
     const encoder = new TextEncoder();
     let unsubscribe: (() => void) | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(timer);
+      unsubscribe?.();
+      unsubscribe = null;
+    };
+    // Access is only checked on connect, so a stream ends in time; dashboards reconnect by themselves
+    const sessionLeftMs = (c.get('tokenExp') ?? Infinity) * 1000 - nowFn();
+    const maxAgeMs = Math.max(0, Math.min(MAX_STREAM_AGE_MS, sessionLeftMs));
 
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -3881,24 +3977,18 @@ function validateOnboardingRedirectUri(
           sendEvent(ev.type, ev);
         });
 
-        c.req.raw.signal?.addEventListener('abort', () => {
-          if (unsubscribe) {
-            unsubscribe();
-            unsubscribe = null;
-          }
+        const end = () => {
+          stop();
           try {
             controller.close();
           } catch {
             // Already closed
           }
-        });
+        };
+        timer = setTimeout(end, maxAgeMs);
+        c.req.raw.signal?.addEventListener('abort', end);
       },
-      cancel() {
-        if (unsubscribe) {
-          unsubscribe();
-          unsubscribe = null;
-        }
-      },
+      cancel: stop,
     });
 
     return new Response(stream, {
@@ -4105,8 +4195,8 @@ function validateOnboardingRedirectUri(
 
   app.patch('/api/settings/time-zone', requireAuthorized(['owner']), async (c) => {
     const body = (await c.req.json().catch(() => null)) as { timeZone?: unknown } | null;
-    const timeZone = typeof body?.timeZone === 'string' ? body.timeZone.trim() : '';
-    if (!isValidTimeZone(timeZone)) {
+    const timeZone = canonicalTimeZone(typeof body?.timeZone === 'string' ? body.timeZone.trim() : '');
+    if (!timeZone) {
       return c.json(
         { error: 'INVALID_TIME_ZONE', message: 'timeZone must be an IANA time zone name, such as Europe/Berlin' },
         400,
@@ -4144,8 +4234,11 @@ function validateOnboardingRedirectUri(
     // Browsers send Origin; a page on another site must not reach this endpoint.
     const origin = c.req.header('origin');
     if (origin !== undefined) {
-      const expected = publicOrigin ? new URL(publicOrigin).origin : new URL(c.req.url).origin;
-      if (origin !== expected) {
+      // Without PUBLIC_BASE_URL only the host counts: a proxy that ends TLS changes the scheme
+      const allowed = publicOrigin
+        ? origin === publicOrigin
+        : hostOf(origin) === new URL(c.req.url).host;
+      if (!allowed) {
         return c.json({ error: 'FORBIDDEN_ORIGIN', message: 'Origin not allowed' }, 403);
       }
     }
@@ -4161,7 +4254,28 @@ function validateOnboardingRedirectUri(
 
     const patId = c.get('patId') ?? '';
     const now = nowFn();
-    if (isToolCall(raw)) {
+    const rateLimited = (retryAfterSec: number) => {
+      const retryAfter = Math.max(1, retryAfterSec);
+      // A JSON-RPC body, so the AI reads why and when to try again.
+      return c.body(
+        errorBody(
+          requestId(raw),
+          -32000,
+          `Rate limit reached for this AI token; try again in ${retryAfter} s`,
+        ),
+        429,
+        { 'Content-Type': 'application/json', 'Retry-After': String(retryAfter) },
+      );
+    };
+    if (!isToolCall(raw)) {
+      const other = await deps.storage.consumeRateLimit(
+        `mcp:other:${patId}`,
+        MCP_OTHER_CALLS_PER_MINUTE,
+        60_000,
+        now,
+      );
+      if (!other.allowed) return rateLimited(other.retryAfterSec);
+    } else {
       const perMinute = await deps.storage.consumeRateLimit(
         `mcp:min:${patId}`,
         config.perMinute,
@@ -4171,19 +4285,7 @@ function validateOnboardingRedirectUri(
       const limited = perMinute.allowed
         ? await deps.storage.consumeRateLimit(`mcp:day:${patId}`, config.perDay, 86_400_000, now)
         : perMinute;
-      if (!limited.allowed) {
-        const retryAfter = Math.max(1, limited.retryAfterSec);
-        // A JSON-RPC body, so the AI reads why and when to try again.
-        return c.body(
-          errorBody(
-            requestId(raw),
-            -32000,
-            `Rate limit reached for this AI token; try again in ${retryAfter} s`,
-          ),
-          429,
-          { 'Content-Type': 'application/json', 'Retry-After': String(retryAfter) },
-        );
-      }
+      if (!limited.allowed) return rateLimited(limited.retryAfterSec);
     }
 
     // Only the read methods the tools need, so a tool cannot write even by mistake.
@@ -4210,10 +4312,10 @@ function validateOnboardingRedirectUri(
 
     if (result.toolCall) {
       const { tool, car, from, to } = result.toolCall;
-      const parts = [tool];
+      const parts = [result.toolCall.invalid ? `invalid: ${tool}` : tool];
       if (car) parts.push(`car=${car}`);
       if (from || to) parts.push(`${from ?? ''}..${to ?? ''}`);
-      await recordAudit(c, 'mcp.tool_call', `ai_token:${c.get('patName') ?? ''}`, parts.join(' '));
+      await recordAudit(c, 'mcp.tool_call', `ai_token:${cleanText(c.get('patName')) ?? ''}`, parts.join(' '));
     }
     if (result.body === null) return c.body(null, 202);
     return c.body(result.body, result.status, { 'Content-Type': 'application/json' });

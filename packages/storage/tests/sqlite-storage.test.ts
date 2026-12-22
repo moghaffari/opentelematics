@@ -49,6 +49,35 @@ describe('SqliteStorageAdapter with NodeSqliteSqlDriver (:memory:)', () => {
     extensions: { teslaVehicleId: 99999 },
   });
 
+  it('keeps the rebuilt flag on charges and backfills it from the note', async () => {
+    await storage.upsertVehicle(makeVehicle());
+    const charge: ChargeSession = {
+      id: 'c-plain', vehicleId: 'veh-1', startedAt: 1, endedAt: 2, status: 'completed', energyAddedKwh: 5,
+      maxPowerKw: 0, chargerType: 'unknown', durationSec: 1, tag: 'untagged', createdAt: 1, updatedAt: 1,
+    };
+    const note = 'Reconstructed from battery readings: the charge happened between two checks, so its times are approximate.';
+    await storage.upsertChargeSession(charge);
+    await storage.upsertChargeSession({ ...charge, id: 'c-new', reconstructed: true });
+    await storage.upsertChargeSession({ ...charge, id: 'c-old', notes: `${note} At work` });
+    const flags = async () =>
+      Object.fromEntries((await storage.listChargeSessions('veh-1')).map((c) => [c.id, c.reconstructed]));
+    expect(await flags()).toEqual({ 'c-plain': false, 'c-new': true, 'c-old': false });
+
+    await driver.execute(`UPDATE charge_sessions SET reconstructed = 0`);
+    await driver.execute(`DELETE FROM _migrations WHERE id = '0011_charge_reconstructed'`);
+    await runMigrations(driver);
+    expect(await flags()).toEqual({ 'c-plain': false, 'c-new': false, 'c-old': true });
+  });
+
+  it('starts a new rate limit window once the old one has expired, and clears old buckets', async () => {
+    expect((await storage.consumeRateLimit('a', 1, 1000, 0)).allowed).toBe(true);
+    expect((await storage.consumeRateLimit('a', 1, 1000, 10)).allowed).toBe(false);
+    expect((await storage.consumeRateLimit('b', 1, 1000, 5000)).allowed).toBe(true);
+    const rows = await driver.query<{ bucket_key: string }>('SELECT bucket_key FROM rate_limits');
+    expect(rows.map((r) => r.bucket_key)).toEqual(['b']);
+    expect((await storage.consumeRateLimit('a', 1, 1000, 5000)).allowed).toBe(true);
+  });
+
   it('stores a place name for AI and a hide-from-AI switch on geofences', async () => {
     const base = { latitude: 1, longitude: 2, radiusM: 50, createdAt: 1, updatedAt: 1 };
     await storage.upsertGeofence({ ...base, id: 'g1', name: 'Home', aiName: 'Home base', hiddenFromAi: true });

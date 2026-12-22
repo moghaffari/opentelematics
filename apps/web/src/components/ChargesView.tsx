@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { api, ApiError, downloadCsv } from '../api/client';
 import type { ChargeCurvePoint, ChargeSession, DriveTag, Vehicle } from '../types';
-import { formatCurrency, formatDateTime, formatDuration, formatNumber } from '../utils/format';
+import { formatCurrency, formatDateTime, formatDuration,
+  formatTimeWindow, formatNumber } from '../utils/format';
 
 interface ChargesViewProps {
   vehicle: Vehicle | null;
@@ -56,6 +57,9 @@ function downloadValidatedDataUrl(dataUrl: string, filename: string): void {
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
+
+const durationLabel = (session: ChargeSession): string =>
+  session.reconstructed ? 'Duration unknown' : formatDuration(session.durationSec);
 
 export function ChargesView({ vehicle }: ChargesViewProps) {
   const [filter, setFilter] = useState<TagFilter>('all');
@@ -422,7 +426,9 @@ export function ChargesView({ vehicle }: ChargesViewProps) {
                 <div className="space-y-2 flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold text-zinc-100">
-                      {formatDateTime(session.startedAt)}
+                      {session.reconstructed
+                        ? `Between ${formatTimeWindow(session.startedAt, session.endedAt)}`
+                        : formatDateTime(session.startedAt)}
                     </span>
                     <span
                       className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${
@@ -470,7 +476,7 @@ export function ChargesView({ vehicle }: ChargesViewProps) {
                           ? `${formatNumber(session.maxPowerKw, 1)} kW`
                           : session.avgPowerKw && session.avgPowerKw > 0
                             ? `~${formatNumber(session.avgPowerKw, 1)} kW`
-                            : session.durationSec > 0 && session.energyAddedKwh > 0
+                            : !session.reconstructed && session.durationSec > 0 && session.energyAddedKwh > 0
                               ? `~${formatNumber(session.energyAddedKwh / (session.durationSec / 3600), 1)} kW`
                               : '—'}
                       </span>
@@ -483,8 +489,8 @@ export function ChargesView({ vehicle }: ChargesViewProps) {
                       </span>
                       <span className="font-medium text-zinc-300">
                         {session.startSoc != null && session.endSoc != null
-                          ? `${Math.round(session.startSoc)}% → ${Math.round(session.endSoc)}% • ${formatDuration(session.durationSec)}`
-                          : formatDuration(session.durationSec)}
+                          ? `${Math.round(session.startSoc)}% → ${Math.round(session.endSoc)}% • ${durationLabel(session)}`
+                          : durationLabel(session)}
                       </span>
                     </div>
                     <div>

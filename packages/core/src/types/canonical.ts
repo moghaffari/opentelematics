@@ -278,6 +278,12 @@ export interface ChargeSession {
   receiptData?: string | null;
   /** Optional percentage (0–100) of energy sourced from solar surplus. */
   solarSharePct?: number | null;
+  /**
+   * True when the charge was rebuilt from two battery readings: it happened somewhere between
+   * `startedAt` and `endedAt`, so `durationSec` is only the length of that window and the real
+   * duration and power are unknown.
+   */
+  reconstructed?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -507,6 +513,9 @@ export interface User {
   mfaRecoveryHashesJson: string | null;
   /** Last accepted TOTP 30-second step counter for replay protection. */
   mfaLastTotpStep?: number | null;
+  /** Secret of a new MFA device that has not been confirmed with a code yet. */
+  mfaPendingSecretEncrypted?: string | null;
+  mfaPendingRecoveryHashesJson?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -726,6 +735,8 @@ export interface RoadTrip {
   totalDistanceKm: number;
   totalDriveDurationSec: number;
   totalChargeDurationSec: number;
+  /** Some legs were rebuilt: durations leave them out, and start or end may be off. */
+  timesApproximate: boolean;
   totalEnergyUsedKwh: number;
   totalChargingCost: number;
   avgEfficiencyWhKm: number | null;

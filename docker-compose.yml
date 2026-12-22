@@ -6,6 +6,8 @@ services:
     image: opentelematics:latest
     container_name: opentelematics
     restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "${PORT:-3000}:3000"
     environment:

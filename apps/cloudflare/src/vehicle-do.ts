@@ -17,6 +17,17 @@ interface StoredVehicleDoState {
 /** Cannot clash with a vehicle id, which never starts with a colon. */
 export const LIVE_FEED_NAME = ':live-feed';
 
+const MAX_SOCKETS = 50;
+const MAX_CLIENT_MESSAGE_SIZE = 1024;
+
+function closeQuietly(ws: WebSocket, code: number, reason: string): void {
+  try {
+    ws.close(code, reason);
+  } catch {
+    // already closed
+  }
+}
+
 /**
  * SQLite-backed Durable Object (`new_sqlite_classes = ["VehicleDurableObject"]`)
  * compatible with the Cloudflare Workers Free Tier.
@@ -55,6 +66,14 @@ export class VehicleDurableObject {
 
     // WebSocket upgrade for live vehicle updates (Hibernatable WebSocket API)
     if (url.pathname === '/ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      const open = this.ctx.getWebSockets().filter((ws) => !this.closeIfExpired(ws));
+      if (open.length >= MAX_SOCKETS) {
+        return Response.json(
+          { error: 'TOO_MANY_CONNECTIONS', message: 'Too many open live connections' },
+          { status: 429 },
+        );
+      }
+
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
@@ -179,13 +198,11 @@ export class VehicleDurableObject {
   }
 
   webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
-    const att = ws.deserializeAttachment() as { exp?: number } | null;
-    if (att?.exp && Date.now() / 1000 >= att.exp) {
-      try {
-        ws.close(4001, 'Session expired');
-      } catch {
-        // already closed
-      }
+    if (this.closeIfExpired(ws)) return;
+    // Clients only ever send "ping"
+    const size = typeof message === 'string' ? message.length : message.byteLength;
+    if (size > MAX_CLIENT_MESSAGE_SIZE) {
+      closeQuietly(ws, 1009, 'Message too big');
       return;
     }
     if (typeof message === 'string' && message === 'ping') {
@@ -194,27 +211,21 @@ export class VehicleDurableObject {
   }
 
   webSocketClose(ws: WebSocket, code: number, reason: string, _wasClean: boolean): void {
-    try {
-      ws.close(code, reason);
-    } catch {
-      // already closed
-    }
+    closeQuietly(ws, code, reason);
+  }
+
+  private closeIfExpired(ws: WebSocket): boolean {
+    const att = ws.deserializeAttachment() as { exp?: number } | null;
+    if (!att?.exp || Date.now() / 1000 < att.exp) return false;
+    closeQuietly(ws, 4001, 'Session expired');
+    return true;
   }
 
   private broadcast(payload: string): number {
     const sockets = this.ctx.getWebSockets();
-    const nowSec = Date.now() / 1000;
     let sent = 0;
     for (const ws of sockets) {
-      const att = ws.deserializeAttachment() as { exp?: number } | null;
-      if (att?.exp && nowSec >= att.exp) {
-        try {
-          ws.close(4001, 'Session expired');
-        } catch {
-          // already closed
-        }
-        continue;
-      }
+      if (this.closeIfExpired(ws)) continue;
       try {
         ws.send(payload);
         sent += 1;

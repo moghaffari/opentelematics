@@ -98,7 +98,9 @@ export function groupRoadTrips(
         totalEnergyUsedKwh += Math.max(0, item.drive.energyUsedKwh ?? 0);
       } else {
         chargeIds.push(item.charge.id);
-        totalChargeDurationSec += Math.max(0, item.charge.durationSec);
+        if (!item.charge.reconstructed) {
+          totalChargeDurationSec += Math.max(0, item.charge.durationSec);
+        }
         totalChargingCost += Math.max(0, item.charge.cost ?? 0);
       }
     }
@@ -118,6 +120,9 @@ export function groupRoadTrips(
       totalDistanceKm: dist,
       totalDriveDurationSec,
       totalChargeDurationSec,
+      timesApproximate: group.some((item) =>
+        item.kind === 'drive' ? item.drive.reconstructed : item.charge.reconstructed,
+      ),
       totalEnergyUsedKwh: energy,
       totalChargingCost: round(totalChargingCost, 2),
       avgEfficiencyWhKm,

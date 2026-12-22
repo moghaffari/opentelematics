@@ -310,7 +310,14 @@ export function HealthView({ vehicle }: HealthViewProps) {
                           </span>
                         </div>
                         <div className="grid grid-cols-2 gap-1.5 text-[11px] text-zinc-400">
-                          <span>Drive: {formatDuration(rt.totalDriveDurationSec)}</span>
+                          <span>
+                            Drive:{' '}
+                            {rt.timesApproximate
+                              ? rt.totalDriveDurationSec > 0
+                                ? `${formatDuration(rt.totalDriveDurationSec)} or more`
+                                : 'unknown'
+                              : formatDuration(rt.totalDriveDurationSec)}
+                          </span>
                           <span>Charge: {formatDuration(rt.totalChargeDurationSec)}</span>
                           <span>Stops: {rt.stopCount}</span>
                           <span>

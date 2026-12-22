@@ -44,7 +44,7 @@ function snippets(url: string) {
       id: 'claude-code',
       name: 'Claude Code',
       where: 'In a terminal. Set the variable first so the token stays out of your shell history.',
-      code: `read -rs OT_AI_TOKEN   # paste the token, then Enter\nclaude mcp add --transport http --scope user opentelematics ${url} \\\n  --header "Authorization: Bearer $OT_AI_TOKEN"`,
+      code: `read -rs OT_AI_TOKEN   # paste the token, then Enter\nclaude mcp add --transport http --scope user opentelematics '${url}' \\\n  --header "Authorization: Bearer $OT_AI_TOKEN"`,
       note: 'Claude Code saves the token in ~/.claude.json; keep that file private. Check the connection with /mcp inside Claude Code.',
     },
     {

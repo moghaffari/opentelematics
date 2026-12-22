@@ -131,6 +131,7 @@ export function totalsByCurrency(
       currency,
       sessions: g.sessions,
       energy_kwh: round(g.energy, 1),
-      cost: g.costed ? round(g.cost, 2) : null,
+      // Costs without a currency may be in different ones, so they have no total
+      cost: g.costed && currency !== null ? round(g.cost, 2) : null,
     }));
 }

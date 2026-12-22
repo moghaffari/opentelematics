@@ -105,6 +105,7 @@ export function formatChargesCsv(charges: readonly ChargeSession[]): string {
     'receipt_filename',
     'address',
     'notes',
+    'times_approximate',
   ];
 
   const rows = charges.map((c) => [
@@ -120,7 +121,8 @@ export function formatChargesCsv(charges: readonly ChargeSession[]): string {
     c.energyAddedKwh,
     c.maxPowerKw,
     c.avgPowerKw,
-    c.durationSec,
+    // A rebuilt charge's real duration is unknown, as with drives.
+    c.reconstructed ? null : c.durationSec,
     c.cost,
     c.currency,
     c.tariffName,
@@ -128,6 +130,7 @@ export function formatChargesCsv(charges: readonly ChargeSession[]): string {
     c.receiptFilename,
     c.address,
     c.notes,
+    c.reconstructed === true,
   ]);
 
   return buildCsv(headers, rows);

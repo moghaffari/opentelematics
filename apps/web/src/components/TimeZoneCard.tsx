@@ -29,10 +29,14 @@ export function TimeZoneCard() {
         setCurrent(res.timeZone);
         setInput(res.timeZone);
       })
-      .catch(() => setCurrent(null));
+      .catch((err: unknown) => {
+        // Only the owner may read it; any other failure is worth showing
+        if (err instanceof ApiError && err.status === 403) return;
+        setError(err instanceof ApiError ? err.message : 'Could not load the time zone');
+      });
   }, []);
 
-  if (current === null) return null;
+  if (current === null && !error) return null;
 
   async function save(timeZone: string) {
     setBusy(true);
@@ -63,7 +67,11 @@ export function TimeZoneCard() {
       </div>
       <p className="text-[11px] text-zinc-400 leading-relaxed">
         Used for local days and times, for example when an AI assistant answers &ldquo;how far did
-        I drive yesterday?&rdquo;. Currently <strong className="text-zinc-200">{current}</strong>.
+        I drive yesterday?&rdquo;. {current && (
+          <>
+            Currently <strong className="text-zinc-200">{current}</strong>.
+          </>
+        )}
       </p>
 
       {current === 'UTC' && browserZone && browserZone !== 'UTC' && (

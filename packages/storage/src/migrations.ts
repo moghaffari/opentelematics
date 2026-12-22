@@ -424,6 +424,22 @@ export const MIGRATIONS: readonly Migration[] = [
       `UPDATE drives SET reconstructed = 1 WHERE notes LIKE 'Reconstructed from odometer readings:%'`,
     ],
   },
+  {
+    id: '0010_mfa_replacement',
+    statements: [
+      `ALTER TABLE users ADD COLUMN mfa_pending_secret_encrypted TEXT`,
+      `ALTER TABLE users ADD COLUMN mfa_pending_recovery_hashes_json TEXT`,
+      `ALTER TABLE users ADD COLUMN session_invalid_before INTEGER`,
+    ],
+  },
+  {
+    id: '0011_charge_reconstructed',
+    statements: [
+      `ALTER TABLE charge_sessions ADD COLUMN reconstructed INTEGER NOT NULL DEFAULT 0`,
+      // Charges rebuilt before this flag existed carry a fixed note, perhaps with more text added.
+      `UPDATE charge_sessions SET reconstructed = 1 WHERE notes LIKE 'Reconstructed from battery readings:%'`,
+    ],
+  },
 ];
 
 /**

@@ -20,3 +20,7 @@ export function isUsableProductionSecret(value: string | null | undefined): bool
     !PUBLIC_PLACEHOLDER_PREFIXES.some((prefix) => secret.startsWith(prefix))
   );
 }
+
+/** A warning, not an error: refusing to start would lock existing installs out of their data. */
+export const SHARED_SECRET_WARNING =
+  '[opentelematics] ENCRYPTION_KEY and SESSION_SECRET are the same. Give SESSION_SECRET its own random value; that only signs everyone out. Do not change ENCRYPTION_KEY, or saved car sign-ins cannot be read.';

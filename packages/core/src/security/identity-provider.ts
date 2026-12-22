@@ -26,9 +26,13 @@ export interface IdentityProviderMetadata {
 
 export interface IdentityProvider extends IdentityProviderMetadata {
   /** Builds the redirect URL to initiate authentication at the external IdP. */
-  buildAuthorizeUrl(state: string, redirectUri: string): string;
+  buildAuthorizeUrl(state: string, redirectUri: string, pkce?: { codeChallenge: string }): string;
   /** Exchanges an authorization code for a verified `ExternalIdentity` (OAuth 2.0 / OIDC). */
-  exchangeCode(code: string, redirectUri: string): Promise<ExternalIdentity>;
+  exchangeCode(
+    code: string,
+    redirectUri: string,
+    pkce?: { codeVerifier: string },
+  ): Promise<ExternalIdentity>;
   /** Optional hook for future SAML 2.0 HTTP-POST ACS assertion validation. */
   parseAssertion?(samlResponse: string, relayState?: string): Promise<ExternalIdentity>;
 }
@@ -38,6 +42,14 @@ export interface OAuthProviderConfig {
   clientSecret: string;
   scopes?: string[];
   fetchImpl?: typeof fetch;
+}
+
+/** Sign-in requests carry client secrets and tokens: never follow a redirect, never hang. */
+function hardenedFetch(
+  fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
+): typeof fetch {
+  return (input, init) =>
+    fetchImpl(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(10_000) });
 }
 
 // ---------------------------------------------------------------------------
@@ -74,22 +86,34 @@ export class GoogleOAuthProvider implements IdentityProvider {
     this.clientId = config.clientId;
     this.clientSecret = config.clientSecret;
     this.scopes = config.scopes ?? ['openid', 'email', 'profile'];
-    this.fetchImpl = config.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+    this.fetchImpl = hardenedFetch(config.fetchImpl);
   }
 
-  buildAuthorizeUrl(state: string, redirectUri: string): string {
+  buildAuthorizeUrl(
+    state: string,
+    redirectUri: string,
+    pkce?: { codeChallenge: string },
+  ): string {
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     url.searchParams.set('client_id', this.clientId);
     url.searchParams.set('redirect_uri', redirectUri);
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('scope', this.scopes.join(' '));
     url.searchParams.set('state', state);
+    if (pkce) {
+      url.searchParams.set('code_challenge', pkce.codeChallenge);
+      url.searchParams.set('code_challenge_method', 'S256');
+    }
     url.searchParams.set('access_type', 'online');
     url.searchParams.set('prompt', 'select_account');
     return url.toString();
   }
 
-  async exchangeCode(code: string, redirectUri: string): Promise<ExternalIdentity> {
+  async exchangeCode(
+    code: string,
+    redirectUri: string,
+    pkce?: { codeVerifier: string },
+  ): Promise<ExternalIdentity> {
     const body = new URLSearchParams({
       code,
       client_id: this.clientId,
@@ -97,6 +121,8 @@ export class GoogleOAuthProvider implements IdentityProvider {
       redirect_uri: redirectUri,
       grant_type: 'authorization_code',
     });
+
+    if (pkce) body.set('code_verifier', pkce.codeVerifier);
 
     const tokenRes = await this.fetchImpl('https://oauth2.googleapis.com/token', {
       method: 'POST',
@@ -186,25 +212,39 @@ export class GitHubOAuthProvider implements IdentityProvider {
     this.clientId = config.clientId;
     this.clientSecret = config.clientSecret;
     this.scopes = config.scopes ?? ['read:user', 'user:email'];
-    this.fetchImpl = config.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+    this.fetchImpl = hardenedFetch(config.fetchImpl);
   }
 
-  buildAuthorizeUrl(state: string, redirectUri: string): string {
+  buildAuthorizeUrl(
+    state: string,
+    redirectUri: string,
+    pkce?: { codeChallenge: string },
+  ): string {
     const url = new URL('https://github.com/login/oauth/authorize');
     url.searchParams.set('client_id', this.clientId);
     url.searchParams.set('redirect_uri', redirectUri);
     url.searchParams.set('scope', this.scopes.join(' '));
     url.searchParams.set('state', state);
+    if (pkce) {
+      url.searchParams.set('code_challenge', pkce.codeChallenge);
+      url.searchParams.set('code_challenge_method', 'S256');
+    }
     return url.toString();
   }
 
-  async exchangeCode(code: string, redirectUri: string): Promise<ExternalIdentity> {
+  async exchangeCode(
+    code: string,
+    redirectUri: string,
+    pkce?: { codeVerifier: string },
+  ): Promise<ExternalIdentity> {
     const body = new URLSearchParams({
       client_id: this.clientId,
       client_secret: this.clientSecret,
       code,
       redirect_uri: redirectUri,
     });
+
+    if (pkce) body.set('code_verifier', pkce.codeVerifier);
 
     const tokenRes = await this.fetchImpl('https://github.com/login/oauth/access_token', {
       method: 'POST',

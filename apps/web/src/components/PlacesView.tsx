@@ -71,9 +71,11 @@ function PlaceAiControls({ place, onSaved }: { place: Geofence; onSaved: (g: Geo
 
 interface PlacesViewProps {
   vehicle: Vehicle | null;
+  /** Only the owner may change places; the server refuses everyone else. */
+  isOwner: boolean;
 }
 
-export function PlacesView({ vehicle }: PlacesViewProps) {
+export function PlacesView({ vehicle, isOwner }: PlacesViewProps) {
   const [geofences, setGeofences] = useState<Geofence[]>([]);
   const [tariffs, setTariffs] = useState<Tariff[]>([]);
   const [rules, setRules] = useState<AutoTagRule[]>([]);
@@ -161,7 +163,16 @@ export function PlacesView({ vehicle }: PlacesViewProps) {
     }
   }
 
-  async function handleDeleteGeofence(id: string) {
+  async function handleDeleteGeofence({ id, hiddenFromAi }: Geofence) {
+    // Its name and coordinates are only withheld from AI answers while the place exists
+    if (
+      hiddenFromAi &&
+      !window.confirm(
+        'This place is hidden from AI. After deleting it, AI assistants with the Locations switch can see the addresses and coordinates of past drives and charges there. Delete it?',
+      )
+    ) {
+      return;
+    }
     setError(null);
     try {
       await api.deleteGeofence(id);
@@ -398,8 +409,10 @@ export function PlacesView({ vehicle }: PlacesViewProps) {
                     <div className="text-[11px] font-mono text-zinc-500">
                       {g.latitude.toFixed(4)}, {g.longitude.toFixed(4)} • {Math.round(g.radiusM)} m
                     </div>
-                    {!IS_STATIC_DEMO && (
+                    {isOwner && !IS_STATIC_DEMO && (
                       <PlaceAiControls
+                        // Starts over when the place changes elsewhere, for example after a reload
+                        key={g.updatedAt}
                         place={g}
                         onSaved={(saved) =>
                           setGeofences((all) => all.map((x) => (x.id === saved.id ? saved : x)))
@@ -407,14 +420,16 @@ export function PlacesView({ vehicle }: PlacesViewProps) {
                       />
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteGeofence(g.id)}
-                    className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
-                    title="Delete geofence"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteGeofence(g)}
+                      className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
+                      title="Delete geofence"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

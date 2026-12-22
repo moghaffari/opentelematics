@@ -81,6 +81,17 @@ describe('get_battery', () => {
     });
   });
 
+  it('leaves out parked periods whose battery level is unknown', async () => {
+    const start = Date.UTC(2026, 5, 1, 20);
+    await f.storage.upsertParkingSession(parking(TESLA_ID, start, 24, 2));
+    await f.storage.upsertParkingSession(
+      parking(TESLA_ID, start + 48 * HOUR, 24, 0, { startSoc: null, endSoc: null, socLost: null }),
+    );
+    const answer = await run({ car: 'Tesla Model Y', months: 2 });
+    expect(answer.vampire_drain_pct_per_24h).toBe(2);
+    expect(answer.worst_parked).toHaveLength(1);
+  });
+
   it('refuses months outside 1 to 24', async () => {
     await expect(getBattery.run({ car: 'Blue EX40', months: 25 }, f.ctx())).rejects.toBeInstanceOf(ToolError);
     await expect(getBattery.run({ car: 'Blue EX40', months: 0 }, f.ctx())).rejects.toBeInstanceOf(ToolError);

@@ -166,4 +166,33 @@ describe('Pluggable IdentityProviders (Google, GitHub, Registry)', () => {
       registry.register(new GoogleOAuthProvider({ clientId: 'a', clientSecret: 'b' })),
     ).toThrow();
   });
+
+  it('uses PKCE, refuses redirects and sets a timeout on every sign-in request', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.includes('token')) return jsonResponse({ access_token: 'a' });
+      if (url.endsWith('/user')) return jsonResponse({ id: 1, login: 'x' });
+      if (url.endsWith('/emails')) {
+        return jsonResponse([{ email: 'x@example.com', primary: true, verified: true }]);
+      }
+      return jsonResponse({ sub: '1', email: 'x@example.com', email_verified: true });
+    };
+    const config = { clientId: 'c', clientSecret: 's', fetchImpl: mockFetch };
+    for (const provider of [new GoogleOAuthProvider(config), new GitHubOAuthProvider(config)]) {
+      const url = new URL(
+        provider.buildAuthorizeUrl('st', 'https://app.example.com/cb', { codeChallenge: 'chal' }),
+      );
+      expect(url.searchParams.get('code_challenge')).toBe('chal');
+      expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+      calls.length = 0;
+      await provider.exchangeCode('code', 'https://app.example.com/cb', { codeVerifier: 'verif' });
+      expect(new URLSearchParams(String(calls[0]!.init?.body)).get('code_verifier')).toBe('verif');
+      for (const call of calls) {
+        expect(call.init?.redirect).toBe('error');
+        expect(call.init?.signal).toBeInstanceOf(AbortSignal);
+      }
+    }
+  });
 });

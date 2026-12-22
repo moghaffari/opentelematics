@@ -22,12 +22,18 @@ const MIN_RECONSTRUCT_SOC_GAIN = 2;
 const RECONSTRUCTED_DRIVE_NOTE_PREFIX = 'Reconstructed from odometer readings:';
 const RECONSTRUCTED_DRIVE_NOTE =
   'Reconstructed from odometer readings: the drive happened between two checks, so its times are approximate and it has no route.';
+const RECONSTRUCTED_CHARGE_NOTE_PREFIX = 'Reconstructed from battery readings:';
 const RECONSTRUCTED_CHARGE_NOTE =
   'Reconstructed from battery readings: the charge happened between two checks, so its times are approximate.';
 
 /** True for the note the app puts on drives it rebuilt, also when the owner added to it. */
 export function isReconstructedDriveNote(notes: string | null | undefined): boolean {
   return typeof notes === 'string' && notes.startsWith(RECONSTRUCTED_DRIVE_NOTE_PREFIX);
+}
+
+/** The same for charges. */
+export function isReconstructedChargeNote(notes: string | null | undefined): boolean {
+  return typeof notes === 'string' && notes.startsWith(RECONSTRUCTED_CHARGE_NOTE_PREFIX);
 }
 
 /** Distance between two odometer readings, or 0 when a parked car may only have rounded up. */
@@ -599,6 +605,7 @@ export class VehicleStateMachine {
       tariffName: null,
       tag: 'untagged',
       notes: RECONSTRUCTED_CHARGE_NOTE,
+      reconstructed: true,
       invoiceNumber: null,
       receiptFilename: null,
       receiptMimeType: null,

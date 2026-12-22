@@ -198,4 +198,59 @@ describe('POST /api/mcp', () => {
     expect(del.status).toBe(405);
     expect(del.headers.get('Allow')).toBe('POST');
   });
+
+  it('has a looser limit for calls that are not tool calls', async () => {
+    const { rpc } = await harness({ limits: { perMinute: 2 } });
+    const statuses: number[] = [];
+    for (let i = 0; i < 61; i++) statuses.push((await rpc('ping')).status);
+    expect(statuses.slice(0, 60).every((s) => s === 200)).toBe(true);
+    expect(statuses[60]).toBe(429);
+    // Tool calls have their own budget
+    expect((await rpc('tools/call', { name: 'list_cars' })).status).toBe(200);
+  });
+
+  it('audits calls to tools that do not exist', async () => {
+    const { rpc, storage } = await harness();
+    await rpc('tools/call', { name: 'delete_car' });
+    const logs = await storage.listAuditLogs({ limit: 10 });
+    expect(logs.find((l) => l.action === 'mcp.tool_call')?.detail).toBe('invalid: delete_car');
+  });
+
+  it('compares only the host of Origin when no public address is set, as TLS may end at a proxy', async () => {
+    const { rpc, app, ai } = await harness();
+    expect((await rpc('ping')).status).toBe(200);
+    const send = (origin: string) =>
+      app.request('http://car.example.com/api/mcp', {
+        method: 'POST',
+        headers: { ...ai, Origin: origin },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+      });
+    expect((await send('https://car.example.com')).status).toBe(200);
+    expect((await send('https://evil.example.com')).status).toBe(403);
+    expect((await send('null')).status).toBe(403);
+  });
+
+  it('names the auth scheme when the token is missing', async () => {
+    const { app } = await harness();
+    const res = await app.request('/api/mcp', { method: 'POST', body: '{}' });
+    expect(res.status).toBe(401);
+    expect(res.headers.get('WWW-Authenticate')).toBe('Bearer');
+  });
+
+  it('keeps the audit entry on one line whatever the token is called', async () => {
+    const { app, owner, storage } = await harness();
+    const created = await app.request('/api/tokens', {
+      method: 'POST',
+      headers: owner,
+      body: JSON.stringify({ name: 'My\nPhone', kind: 'ai', scopes: BASIC }),
+    });
+    const { rawToken } = (await created.json()) as { rawToken: string };
+    await app.request('/api/mcp', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${rawToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_cars' } }),
+    });
+    const log = (await storage.listAuditLogs({ limit: 10 })).find((l) => l.action === 'mcp.tool_call');
+    expect(log?.resource).toBe('ai_token:My Phone');
+  });
 });

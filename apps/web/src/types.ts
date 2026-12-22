@@ -304,6 +304,8 @@ export interface ChargeSession {
   receiptMimeType?: string | null;
   receiptData?: string | null;
   solarSharePct?: number | null;
+  /** Rebuilt from battery readings: start and end are a window, the real duration is unknown. */
+  reconstructed?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -725,6 +727,8 @@ export interface RoadTrip {
   totalDistanceKm: number;
   totalDriveDurationSec: number;
   totalChargeDurationSec: number;
+  /** Some legs were rebuilt: durations leave them out, and start or end may be off. */
+  timesApproximate: boolean;
   totalEnergyUsedKwh: number;
   totalChargingCost: number;
   avgEfficiencyWhKm: number | null;

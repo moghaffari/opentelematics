@@ -315,7 +315,7 @@ curl http://localhost:3000/api/health
 
 > **Upgrading from a `./data` folder:** data now lives in the `opentelematics-data` Docker volume. Copy an old folder across with `docker compose cp ./data/. opentelematics:/data/` while the container is running, then `docker compose restart`.
 
-> **Settings:** [.env.example](./.env.example) documents every option. Behind a reverse proxy set `TRUST_PROXY=true`; for Google/GitHub sign-in set `PUBLIC_BASE_URL` and `ALLOWED_OAUTH_EMAILS`. Demo Mode uses its own database file, so switching it off starts clean.
+> **Settings:** [.env.example](./.env.example) documents every option. Behind a reverse proxy set `TRUST_PROXY=true` (the proxy must send `X-Forwarded-For`; `X-Real-IP` is ignored) and `PUBLIC_BASE_URL`. Webhook and ntfy addresses must be public: names that resolve to a private network are refused; for Google/GitHub sign-in set `PUBLIC_BASE_URL` and `ALLOWED_OAUTH_EMAILS`. Demo Mode uses its own database file, so switching it off starts clean.
 
 > **Production Tip:** Place OpenTelematics behind a TLS reverse proxy (Caddy, Nginx, or Cloudflare Tunnel) so HTTPS is enforced for MFA, OAuth callbacks, and Tesla's `/.well-known/appspecific/com.tesla.3p.public-key.pem` endpoint.
 

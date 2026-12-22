@@ -2,7 +2,7 @@
 # Multi-arch (linux/amd64, linux/arm64) production Dockerfile for OpenTelematics (Node 24 Alpine).
 # Uses Node 24's built-in node:sqlite — zero native node-gyp compilation required.
 
-FROM node:24-alpine AS builder
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json tsconfig.base.json tsconfig.json ./
@@ -17,7 +17,7 @@ RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
   && npm ci --omit=dev --workspace=@opentelematics/node \
   && rm -rf apps/cloudflare apps/demo apps/web/src
 
-FROM node:24-alpine AS runner
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -26,10 +26,11 @@ ENV HOST=0.0.0.0
 ENV DATA_DIR=/data
 ENV DEMO_MODE=false
 
-COPY --from=builder --chown=node:node /app/package.json /app/package-lock.json ./
-COPY --from=builder --chown=node:node /app/node_modules ./node_modules
-COPY --from=builder --chown=node:node /app/packages ./packages
-COPY --from=builder --chown=node:node /app/apps ./apps
+# Owned by root, so the running server cannot change its own code; only /data is writable
+COPY --from=builder /app/package.json /app/package-lock.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/apps ./apps
 
 RUN mkdir -p /data && chown node:node /data
 USER node

@@ -260,13 +260,7 @@ export function DrivesView({ vehicle }: DrivesViewProps) {
                   <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-zinc-400">
                     <div className="flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 text-zinc-500" />
-                      <span
-                        title={
-                          drive.reconstructed
-                            ? 'This drive happened between two checks of the car, so its real duration is unknown.'
-                            : undefined
-                        }
-                      >
+                      <span>
                         {drive.reconstructed ? 'Duration unknown' : formatDuration(drive.durationSec)}
                       </span>
                     </div>
@@ -294,7 +288,10 @@ export function DrivesView({ vehicle }: DrivesViewProps) {
                   </div>
 
                   {drive.notes && (
-                    <div className="mt-2 text-xs text-zinc-400 truncate border-t border-zinc-800/80 pt-2">
+                    <div
+                      // A rebuilt drive's note explains the missing duration, so it is shown in full
+                      className={`mt-2 text-xs text-zinc-400 ${drive.reconstructed ? '' : 'truncate'} border-t border-zinc-800/80 pt-2`}
+                    >
                       {drive.notes}
                     </div>
                   )}
