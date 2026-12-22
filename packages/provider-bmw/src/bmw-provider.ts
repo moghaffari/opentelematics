@@ -2,6 +2,7 @@ import type {
   AuthStrategy,
   CanonicalSnapshot,
   Capability,
+  ChargeRecord,
   PricingModel,
   SnapshotOptions,
   VehicleInfo,
@@ -13,8 +14,10 @@ import {
   BMW_DESCRIPTORS,
   BMW_ESSENTIAL_DESCRIPTORS,
   mapBmwBasicDataToInfo,
+  mapBmwChargingSession,
   mapBmwTelematicsToSnapshot,
   type BmwBasicData,
+  type BmwChargingSession,
   type BmwTelematicData,
 } from './mapper.js';
 import { BMW_DAILY_REQUEST_LIMIT, BMW_PRICING } from './pricing.js';
@@ -23,6 +26,8 @@ export const BMW_API_BASE_URL = 'https://api-cardata.bmwgroup.com';
 
 /** The number goes up when the requested fields change, so existing installs get a new one. */
 const CONTAINER_NAME = 'OpenTelematics v1';
+/** Every page uses one of the day's requests. */
+const MAX_HISTORY_PAGES = 3;
 const TIMEOUT_MS = 15_000;
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 
@@ -168,5 +173,35 @@ export class BmwCarDataProvider implements VehicleProvider {
     const snapshot = mapBmwTelematicsToSnapshot(vehicle.id, telematicData ?? {}, now);
     if (opts?.includeLocation === false) delete snapshot.location;
     return snapshot;
+  }
+
+  async getChargeHistory(
+    vehicle: VehicleRef,
+    period: { from: number; to: number },
+    opts?: Pick<SnapshotOptions, 'includeLocation'>,
+  ): Promise<ChargeRecord[]> {
+    const vin = vehicle.vin || vehicle.externalId;
+    if (!VIN_RE.test(vin)) throw new Error('Invalid BMW vehicle identifier');
+    const records: ChargeRecord[] = [];
+    let nextToken: string | undefined;
+    for (let page = 0; page < MAX_HISTORY_PAGES; page += 1) {
+      const query = new URLSearchParams({
+        from: new Date(period.from).toISOString(),
+        to: new Date(period.to).toISOString(),
+        ...(nextToken ? { nextToken } : {}),
+      });
+      const res = await requestBmw<{ data?: BmwChargingSession[]; next_token?: string }>(
+        this.options,
+        `/customers/vehicles/${vin}/chargingHistory?${query}`,
+      );
+      for (const session of res.data ?? []) {
+        const record = mapBmwChargingSession(session, opts?.includeLocation !== false);
+        if (record) records.push(record);
+      }
+      nextToken = res.next_token || undefined;
+      if (!nextToken) return records;
+    }
+    // An incomplete list must not pass for the whole period
+    throw new Error('BMW returned more charging history than expected');
   }
 }

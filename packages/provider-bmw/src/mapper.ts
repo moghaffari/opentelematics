@@ -2,6 +2,7 @@
 
 import type {
   CanonicalSnapshot,
+  ChargeRecord,
   ChargingState,
   ChargingTelemetry,
   VehicleInfo,
@@ -317,5 +318,64 @@ export function mapBmwBasicDataToInfo(vin: string, basic: BmwBasicData): Vehicle
       propulsionType: basic.propulsionType ?? null,
       batteryCapacityKwh: capacity > 0 ? capacity : null,
     },
+  };
+}
+
+/** The parts of BMW's charging history entry that are used. Times are in seconds. */
+export interface BmwChargingSession {
+  startTime?: number;
+  endTime?: number;
+  totalChargingDurationSec?: number;
+  displayedStartSoc?: number;
+  displayedSoc?: number;
+  energyConsumedFromPowerGridKwh?: number;
+  chargingLocation?: {
+    formattedAddress?: string;
+    latitude?: number;
+    longitude?: number;
+    mapMatchedLatitude?: number;
+    mapMatchedLongitude?: number;
+  };
+  chargingBlocks?: Array<{ startTime?: number; endTime?: number; averagePowerGridKw?: number }>;
+}
+
+const finite = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+/** Returns `null` for a charge that is still running or has no usable times. */
+export function mapBmwChargingSession(
+  session: BmwChargingSession,
+  includeLocation = true,
+): ChargeRecord | null {
+  const start = finite(session.startTime);
+  const end = finite(session.endTime);
+  if (!start || !end || end <= start) return null;
+
+  const blocks: ChargeRecord['blocks'] = [];
+  for (const block of session.chargingBlocks ?? []) {
+    const from = finite(block.startTime);
+    const to = finite(block.endTime);
+    const powerKw = finite(block.averagePowerGridKw);
+    if (from === null || to === null || powerKw === null || to <= from || powerKw <= 0) continue;
+    blocks.push({ startedAt: from * 1000, endedAt: to * 1000, powerKw });
+  }
+  blocks.sort((a, b) => a.startedAt - b.startedAt);
+
+  const place = includeLocation ? session.chargingLocation : undefined;
+  const latitude = finite(place?.mapMatchedLatitude) ?? finite(place?.latitude);
+  const longitude = finite(place?.mapMatchedLongitude) ?? finite(place?.longitude);
+  const hasPoint = latitude !== null && longitude !== null;
+  const chargingSec = finite(session.totalChargingDurationSec);
+  return {
+    startedAt: start * 1000,
+    endedAt: end * 1000,
+    chargingSec: chargingSec && chargingSec > 0 ? Math.min(chargingSec, end - start) : end - start,
+    startSoc: finite(session.displayedStartSoc),
+    endSoc: finite(session.displayedSoc),
+    gridEnergyKwh: finite(session.energyConsumedFromPowerGridKwh),
+    blocks,
+    latitude: hasPoint ? latitude : null,
+    longitude: hasPoint ? longitude : null,
+    address: place?.formattedAddress?.trim().slice(0, 300) || null,
   };
 }

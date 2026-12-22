@@ -151,8 +151,11 @@ export function BmwOnboardingView({ onVehiclesSynced }: { onVehiclesSynced: () =
             updates about every 35 minutes, and two cars about every 70.
           </li>
           <li>
-            Drives show the right distance, but no route or exact duration. Charging times are
-            approximate.
+            Drives show the right distance, but no route or exact duration.
+          </li>
+          <li>
+            Charges are approximate at first. BMW’s own records replace them within about a day, and
+            charges from the past 12 months are added over the first days.
           </li>
           <li>You must be the car’s main user, with an active ConnectedDrive contract.</li>
         </ul>

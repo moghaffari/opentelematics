@@ -402,3 +402,59 @@ describe('BMW device sign-in', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('charging history', () => {
+  const S = Date.UTC(2026, 11, 20, 10) / 1000;
+  const raw = {
+    startTime: S,
+    endTime: S + 7200,
+    totalChargingDurationSec: 3600,
+    displayedStartSoc: 40,
+    displayedSoc: 60,
+    energyConsumedFromPowerGridKwh: 17.5,
+    chargingLocation: { formattedAddress: 'Teststr. 1', mapMatchedLatitude: 48.1, mapMatchedLongitude: 11.5 },
+    chargingBlocks: [
+      { startTime: S + 60, endTime: S + 120, averagePowerGridKw: 11 },
+      { startTime: S, endTime: S + 60, averagePowerGridKw: 10 },
+      { startTime: S + 120 },
+    ],
+  };
+  const period = { from: Date.UTC(2026, 11, 1), to: NOW };
+
+  it('reads every page and converts seconds to milliseconds', async () => {
+    const { fetchImpl, calls } = mockFetch(({ url }) =>
+      url.includes('nextToken=p2') ? json({ data: [{ ...raw, startTime: S - 9000, endTime: S - 8000 }] }) : json({ data: [raw], next_token: 'p2' }),
+    );
+    const records = await provider(fetchImpl).getChargeHistory(REF, period);
+    expect(calls).toHaveLength(2);
+    expect(new URL(calls[0]!.url).searchParams.get('from')).toBe('2026-12-01T00:00:00.000Z');
+    expect(records).toHaveLength(2);
+    expect(records[0]).toEqual({
+      startedAt: S * 1000,
+      endedAt: (S + 7200) * 1000,
+      chargingSec: 3600,
+      startSoc: 40,
+      endSoc: 60,
+      gridEnergyKwh: 17.5,
+      blocks: [
+        { startedAt: S * 1000, endedAt: (S + 60) * 1000, powerKw: 10 },
+        { startedAt: (S + 60) * 1000, endedAt: (S + 120) * 1000, powerKw: 11 },
+      ],
+      latitude: 48.1,
+      longitude: 11.5,
+      address: 'Teststr. 1',
+    });
+  });
+
+  it('leaves out running charges, and the place when asked to', async () => {
+    const { fetchImpl } = mockFetch(() => json({ data: [raw, { ...raw, endTime: undefined }] }));
+    const records = await provider(fetchImpl).getChargeHistory(REF, period, { includeLocation: false });
+    expect(records).toMatchObject([{ latitude: null, longitude: null, address: null }]);
+  });
+
+  it('does not pass off an endless list as complete', async () => {
+    const { fetchImpl, calls } = mockFetch(() => json({ data: [raw], next_token: 'again' }));
+    await expect(provider(fetchImpl).getChargeHistory(REF, period)).rejects.toThrow('more charging history');
+    expect(calls).toHaveLength(3);
+  });
+});

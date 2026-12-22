@@ -39,6 +39,9 @@ function fakeBmw() {
     apiCalls: 0,
     odometer: 1000,
     soc: 60,
+    history: [] as Array<Record<string, unknown>>,
+    historyCalls: [] as URL[],
+    historyError: false,
     fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('/oauth/device/code')) {
@@ -71,6 +74,15 @@ function fakeBmw() {
       bmw.apiCalls += 1;
       if (url.endsWith('/mappings')) return json([{ vin: VIN, mappingType: 'PRIMARY' }]);
       if (url.endsWith('/basicData')) return json({ brand: 'BMW', modelName: 'i4', hvsMaxEnergyAbsolute: '80' });
+      if (url.includes('/chargingHistory?')) {
+        const query = new URL(url);
+        bmw.historyCalls.push(query);
+        if (bmw.historyError) return json({ exveErrorId: 'CU-500' }, 500);
+        const [from, to] = ['from', 'to'].map((k) => Date.parse(query.searchParams.get(k)!) / 1000) as [number, number];
+        return json({
+          data: bmw.history.filter((s) => Number(s.startTime) >= from && Number(s.startTime) < to),
+        });
+      }
       if (url.endsWith('/containers')) {
         return init?.method === 'POST' ? json({ containerId: 'CONTAINER1' }, 201) : json({ containers: [] });
       }
@@ -260,7 +272,9 @@ describe('updating a BMW', () => {
       await pollVehicleIfDue(t.deps, (await t.storage.getVehicle(`bmw-${VIN}`))!);
       t.clock.now += 60_000;
     }
-    expect(t.bmw.apiCalls).toBeLessThanOrEqual(40);
+    expect(t.bmw.apiCalls - t.bmw.historyCalls.length).toBeLessThanOrEqual(40);
+    // Reading past charges comes out of the reserve
+    expect(t.bmw.historyCalls.length).toBeLessThanOrEqual(4);
     expect(await t.storage.listDrives(`bmw-${VIN}`)).toMatchObject([
       { distanceKm: 25, reconstructed: true, energyUsedKwh: 4 },
     ]);
@@ -292,4 +306,162 @@ it('remembers the container for later checks', async () => {
   const t = await setup();
   await t.connect();
   expect((await loadBmwCredential(t.storage, KEY))?.payload.containerId).toBe('CONTAINER1');
+});
+
+describe('importing BMW charging history', () => {
+  const ID = `bmw-${VIN}`;
+  const MIN = 60_000;
+  const session = (startMs: number, endMs: number, more: Record<string, unknown> = {}) => ({
+    startTime: startMs / 1000,
+    endTime: endMs / 1000,
+    totalChargingDurationSec: (endMs - startMs) / 1000,
+    displayedStartSoc: 50,
+    displayedSoc: 70,
+    energyConsumedFromPowerGridKwh: 18,
+    ...more,
+  });
+
+  async function connected() {
+    const t = await setup();
+    await t.connect();
+    const provider = (await loadBmwProviderFromStorage(t.storage, KEY, t.bmw.fetchImpl, () => t.clock.now))!;
+    t.deps.providers.unregister(provider.id);
+    t.deps.providers.register(provider);
+    const run = async (minutes: number, step = 10) => {
+      for (let i = 0; i < minutes; i += step) {
+        t.clock.now += step * MIN;
+        await pollVehicleIfDue(t.deps, (await t.storage.getVehicle(ID))!);
+      }
+    };
+    const charges = () => t.storage.listChargeSessions(ID);
+    return { ...t, run, charges };
+  }
+  const tariff = (t: Awaited<ReturnType<typeof connected>>, touSchedule: any = null) =>
+    t.storage.upsertTariff({
+      id: 'home', name: 'Home', costPerKwh: 0.3, currency: 'EUR', geofenceId: null, touSchedule,
+      createdAt: START, updatedAt: START,
+    } as any);
+
+  it('adds past charges with real times, and a cost from the grid energy', async () => {
+    const t = await connected();
+    await tariff(t);
+    const start = START - 5 * DAY;
+    t.bmw.history = [session(start, start + 2 * HOUR)];
+    await t.run(60);
+    expect(await t.charges()).toMatchObject([
+      {
+        startedAt: start, endedAt: start + 2 * HOUR, durationSec: 7200, reconstructed: false, status: 'completed',
+        startSoc: 50, endSoc: 70, energyAddedKwh: 16, energyUsedKwh: 18, avgPowerKw: 9, cost: 5.4, currency: 'EUR',
+      },
+    ]);
+    await t.run(3 * 24 * 60);
+    expect(await t.charges()).toHaveLength(1);
+  });
+
+  it('reads back 12 months in small steps, then once a day', async () => {
+    const t = await connected();
+    const old = START - 350 * DAY;
+    t.bmw.history = [session(old, old + HOUR), session(START - 400 * DAY, START - 400 * DAY + HOUR)];
+    await t.run(5 * 24 * 60);
+    expect((await t.charges()).map((c) => c.startedAt)).toEqual([old]);
+    const calls = t.bmw.historyCalls.length;
+    await t.run(4 * 24 * 60);
+    expect(t.bmw.historyCalls.length - calls).toBeLessThanOrEqual(5);
+    expect(t.bmw.historyCalls.length - calls).toBeGreaterThanOrEqual(3);
+  });
+
+  it('works through a busy month without losing charges', async () => {
+    const t = await connected();
+    t.bmw.history = Array.from({ length: 40 }, (_, i) =>
+      session(START - (i + 1) * 12 * HOUR, START - (i + 1) * 12 * HOUR + HOUR),
+    );
+    await t.run(5 * 24 * 60);
+    expect(await t.charges()).toHaveLength(40);
+  });
+
+  it('corrects the approximate session and keeps what the owner entered', async () => {
+    const t = await connected();
+    await tariff(t);
+    await t.run(60);
+    t.bmw.soc += 20;
+    await t.run(60);
+    const [approximate] = await t.charges();
+    expect(approximate).toMatchObject({ reconstructed: true, cost: 4.8 });
+    await t.storage.updateChargeSession(approximate!.id, { tag: 'business', invoiceNumber: 'A1' });
+
+    const start = approximate!.startedAt + 5 * MIN;
+    t.bmw.history = [session(start, start + 20 * MIN)];
+    await t.run(26 * 60);
+    expect(await t.charges()).toMatchObject([
+      {
+        id: approximate!.id, startedAt: start, durationSec: 1200, reconstructed: false,
+        cost: 5.4, tag: 'business', invoiceNumber: 'A1', notes: null,
+      },
+    ]);
+  });
+
+  it('keeps a cost the owner entered by hand', async () => {
+    const t = await connected();
+    await tariff(t);
+    await t.run(60);
+    t.bmw.soc += 20;
+    await t.run(60);
+    const [approximate] = await t.charges();
+    await t.storage.updateChargeSession(approximate!.id, { cost: 12.5 });
+    t.bmw.history = [session(approximate!.startedAt, approximate!.startedAt + 20 * MIN)];
+    await t.run(26 * 60);
+    expect(await t.charges()).toMatchObject([{ reconstructed: false, cost: 12.5 }]);
+  });
+
+  it('turns several approximate sessions of one plug-in into one', async () => {
+    const t = await connected();
+    await t.run(60);
+    const start = t.clock.now;
+    for (let i = 0; i < 2; i += 1) {
+      t.bmw.soc += 10;
+      await t.run(120);
+    }
+    expect(await t.charges()).toHaveLength(2);
+    t.bmw.history = [session(start, t.clock.now)];
+    await t.run(26 * 60);
+    expect(await t.charges()).toMatchObject([{ startedAt: start, reconstructed: false }]);
+  });
+
+  it('prices by when the car really charged, not by how long it was plugged in', async () => {
+    const t = await connected();
+    const night = Date.UTC(2026, 11, 20, 1);
+    await tariff(t, [{ startHour: 0, endHour: 6, costPerKwh: 0.1 }]);
+    t.bmw.history = [
+      session(night - 10 * HOUR, night + 7 * HOUR, {
+        totalChargingDurationSec: 7200,
+        chargingBlocks: [{ startTime: night / 1000, endTime: night / 1000 + 7200, averagePowerGridKw: 9 }],
+      }),
+    ];
+    await t.run(60);
+    expect(await t.charges()).toMatchObject([{ cost: 1.8, durationSec: 7200, avgPowerKw: 9, chargerType: 'ac' }]);
+  });
+
+  it('leaves out charges still running, and places while location logging is paused', async () => {
+    const t = await connected();
+    await t.storage.setSetting('privacy.config', JSON.stringify({ pauseLocationLogging: true }));
+    const chargingLocation = { formattedAddress: 'Teststr. 1', municipality: 'X', streetAddress: 'Y', mapMatchedLatitude: 48.1, mapMatchedLongitude: 11.5 };
+    t.bmw.history = [
+      session(START - 3 * HOUR, START - 2 * HOUR, { chargingLocation }),
+      session(START - HOUR, START, { endTime: undefined }),
+    ];
+    await t.run(60);
+    const charges = await t.charges();
+    expect(charges).toMatchObject([{ latitude: null, longitude: null, address: null }]);
+  });
+
+  it('keeps updating the car when the history fails', async () => {
+    const t = await connected();
+    t.bmw.historyError = true;
+    await t.run(60);
+    expect((await t.storage.getVehicle(ID))?.odometerKm).toBe(1000);
+    t.bmw.historyError = false;
+    t.bmw.history = [session(START - DAY, START - DAY + HOUR)];
+    await t.run(120);
+    expect(await t.charges()).toHaveLength(1);
+  });
 });

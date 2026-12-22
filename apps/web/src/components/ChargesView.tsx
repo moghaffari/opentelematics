@@ -409,8 +409,8 @@ export function ChargesView({ vehicle }: ChargesViewProps) {
             const hasReceipt = Boolean(session.receiptData || session.receiptFilename);
             const isSelected = selectedCharge?.id === session.id;
             const ratePerKwh =
-              session.cost != null && session.energyAddedKwh > 0
-                ? session.cost / session.energyAddedKwh
+              session.cost != null && (session.energyUsedKwh || session.energyAddedKwh) > 0
+                ? session.cost / (session.energyUsedKwh || session.energyAddedKwh)
                 : null;
             return (
               <div
@@ -465,6 +465,11 @@ export function ChargesView({ vehicle }: ChargesViewProps) {
                       <span className="font-semibold text-emerald-400">
                         +{formatNumber(session.energyAddedKwh, 2)} kWh
                       </span>
+                      {session.energyUsedKwh != null && session.energyUsedKwh > 0 && (
+                        <span className="text-[11px] text-zinc-500 block">
+                          {formatNumber(session.energyUsedKwh, 2)} kWh from grid
+                        </span>
+                      )}
                     </div>
                     <div>
                       <span className="text-zinc-500 block text-[11px]">

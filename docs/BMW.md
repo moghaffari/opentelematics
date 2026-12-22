@@ -2,7 +2,7 @@
 
 OpenTelematics can read your BMW or MINI through **BMW CarData**, BMW's own free data service for owners. You use your own BMW account and your own client ID.
 
-> **Status: not yet tested with a real car.** It was built from BMW's published documentation. If you try it, please report what works on your model.
+> **Status: not yet tested with a real car.** It was built from BMW's published documentation. If you try it, please report what works on your model. [BMW_TESTING.md](BMW_TESTING.md) explains how.
 
 ## What you need
 
@@ -30,11 +30,13 @@ BMW describes the service as free for personal use. Read BMW's own terms in your
 Which values arrive, and how often, depends on the model.
 
 - **Drives** are worked out from the odometer. The distance is right, but the duration is unknown and there is no route. Some cars only report after a trip, which can place a drive a little too late.
-- **Charging** times are approximate. The energy is estimated from the battery level and size.
+- **Charging** is approximate at first. Once a day, BMW's own charging records replace those sessions with exact times and the energy drawn from the grid. The energy that reached the battery is estimated from its level and size.
+- **Past charges** from the last 12 months are added after connecting, newest first. This takes about three days or more, because of BMW's request limit.
+- **Cost** is based on the energy drawn from the grid, which is what you pay for. It includes charging losses, so it is a little higher than the same charge on a brand that reports only battery energy. Past charges use your current tariffs, and also count in your statistics and tax report. A cost you typed in is never changed.
 
 ## Limits
 
-BMW allows **50 requests a day per account**, reset at 00:00 UTC. OpenTelematics keeps 10 in reserve and spreads the rest over the day:
+BMW allows **50 requests a day per account**, reset at 00:00 UTC. OpenTelematics keeps 10 in reserve (for setup, manual updates and up to 4 charging history requests) and spreads the rest over the day:
 
 | Cars | Updated about every |
 |---|---|

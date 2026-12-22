@@ -4,12 +4,9 @@ import {
   DEFAULT_BUDGET_CONFIG,
   DEFAULT_TESLA_PRICING,
   VehicleStateMachine,
-  calculateChargeCost,
   evaluateAutoTagRules,
   evaluateBudgetAlert,
   evaluateSnapshotAlerts,
-  findMatchingGeofence,
-  findMatchingTariff,
   getBillingPeriod,
   type AlertConfig,
   type BudgetConfig,
@@ -20,6 +17,8 @@ import {
   type Vehicle,
   type VehicleOnlineState,
 } from '@opentelematics/core';
+import { priceCharge } from './charge-cost.js';
+import { importChargeHistoryIfDue } from './charge-history.js';
 import { deliverNotification, notifyVehicleAlerts } from './notifications.js';
 import {
   ERROR_RETRY_MS,
@@ -228,7 +227,12 @@ export async function pollVehicleIfDue(
 
   const statusOnly = schedule?.quietUntil != null && now < schedule.quietUntil;
   try {
-    return await pollVehicleOnce(deps, vehicle, { source: 'poll', statusOnly });
+    const result = await pollVehicleOnce(deps, vehicle, { source: 'poll', statusOnly });
+    if (result.polled) {
+      const { pauseLocationLogging } = await loadPrivacyConfig(deps);
+      await importChargeHistoryIfDue(deps, result.vehicle, !pauseLocationLogging);
+    }
+    return result;
   } catch (err) {
     // Retrying every minute would use up a daily request limit
     const retryMs = deps.providers.get(vehicle.providerId)?.dailyRequestLimit
@@ -492,34 +496,7 @@ export async function persistTransition(
   for (const charge of transition.chargesToSave) {
     let enriched = charge;
     if (charge.status === 'completed' && charge.cost == null && charge.energyAddedKwh > 0) {
-      let geofenceId = charge.geofenceId ?? null;
-      let address = charge.address ?? null;
-      if (geofenceId === null && charge.latitude != null && charge.longitude != null) {
-        const matchedGeofence = findMatchingGeofence(charge.latitude, charge.longitude, geofences);
-        if (matchedGeofence) {
-          geofenceId = matchedGeofence.id;
-          if (!address) {
-            address = matchedGeofence.name;
-          }
-        }
-      }
-      const matchedTariff = findMatchingTariff(geofenceId, tariffs);
-      if (matchedTariff) {
-        const calc = calculateChargeCost(charge.energyAddedKwh, matchedTariff, {
-          startedAt: charge.startedAt,
-          endedAt: charge.endedAt ?? undefined,
-        });
-        enriched = {
-          ...charge,
-          geofenceId,
-          address,
-          cost: calc.cost,
-          currency: calc.currency,
-          tariffName: calc.tariffName,
-        };
-      } else if (geofenceId !== charge.geofenceId || address !== charge.address) {
-        enriched = { ...charge, geofenceId, address };
-      }
+      enriched = priceCharge(charge, geofences, tariffs);
     }
     await deps.storage.upsertChargeSession(enriched);
   }

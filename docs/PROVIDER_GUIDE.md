@@ -6,13 +6,14 @@ OpenTelematics is designed around a **brand-agnostic hexagonal core**: you can a
 
 ## Design Rules for Providers
 
-Every provider package MUST follow five rules:
+Every provider package MUST follow these rules:
 
 1. **Strictly Read-Only:** Do **not** implement `execute()` or `wake()`. Never send remote control commands or wake a sleeping vehicle.
 2. **Runtime-Agnostic (Web-Standard APIs Only):** Use only `fetch`, `crypto.subtle`, `URL`, `URLSearchParams`, `TextEncoder`, etc. **Never** import `node:*` modules so your provider runs identically on Cloudflare Workers and Node.js.
 3. **Capability-Driven:** Declare explicit read-only `Capability[]` values (`location`, `battery`, `charging`, `charging.history`, `climate`, `closures`, `tires`, `software`, `stream`, `energy`). The Web UI automatically renders only the panels supported by the vehicle's capabilities.
 4. **Respects request limits:** If the maker allows only a fixed number of requests a day, set `dailyRequestLimit`. The scheduler then spreads its checks over the day, and `getOnlineState()` should not use a request. See `packages/provider-bmw`.
-5. **Passes the Conformance Suite:** Validate your provider against `runProviderConformanceSuite()` from `@opentelematics/provider-conformance`.
+5. **Shares the maker's own charging records, if there are any:** Implement the optional `getChargeHistory()`. The app reads it about once a day and replaces approximate sessions with exact ones.
+6. **Passes the Conformance Suite:** Validate your provider against `runProviderConformanceSuite()` from `@opentelematics/provider-conformance`.
 
 ---
 
