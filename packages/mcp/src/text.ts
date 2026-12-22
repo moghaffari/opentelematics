@@ -16,9 +16,9 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const LONG_CODE = /[A-Za-z0-9]{17,}/g;
 const hideCode = (run: string): string => (/[0-9]/.test(run) ? '[id]' : run);
 
-// Upper-case groups joined by single spaces, dashes, dots or underscores, as people
+// Groups in any case joined by single spaces, dashes, dots or underscores, as people
 // write a VIN by hand ("5YJ YGDEE0 RF000001").
-const GROUPED = /(?<![A-Za-z0-9])[A-HJ-NPR-Z0-9]{2,}(?:[ \-_.][A-HJ-NPR-Z0-9]{2,})+(?![A-Za-z0-9])/g;
+const GROUPED = /(?<![A-Za-z0-9])[A-HJ-NPR-Z0-9]{2,}(?:[ \-_.][A-HJ-NPR-Z0-9]{2,})+(?![A-Za-z0-9])/gi;
 
 /** Replaces consecutive groups that join into exactly one VIN-shaped 17-character code. */
 function hideGroupedVins(run: string): string {
@@ -31,7 +31,7 @@ function hideGroupedVins(run: string): string {
       joined += groups[end];
       if (joined.length > 17) break;
       const digits = joined.replace(/\D/g, '').length;
-      if (end > start && joined.length === 17 && digits >= 4 && /[A-Z]/.test(joined)) {
+      if (end > start && joined.length === 17 && digits >= 4 && /[A-Z]/i.test(joined)) {
         for (let k = start; k <= end; k++) hidden.add(k);
         break;
       }

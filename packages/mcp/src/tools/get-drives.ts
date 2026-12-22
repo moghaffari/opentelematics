@@ -62,6 +62,12 @@ export const getDrives: ToolDefinition = {
 
     const distance = sum(drives.map((d) => d.distanceKm));
     const energy = sum(drives.map((d) => d.energyUsedKwh));
+    const energyDrives = drives.filter(
+      (d): d is Drive & { energyUsedKwh: number } =>
+        typeof d.energyUsedKwh === 'number' && Number.isFinite(d.energyUsedKwh) && d.distanceKm > 0,
+    );
+    const measuredDistance = sum(energyDrives.map((d) => d.distanceKm));
+    const measuredEnergy = sum(energyDrives.map((d) => d.energyUsedKwh));
     const withLocation = hasScope(ctx, 'read:location');
     const withNotes = hasScope(ctx, 'read:notes');
     const scrub = makeTextScrubber(range.vehicles, geofences);
@@ -94,10 +100,20 @@ export const getDrives: ToolDefinition = {
         const fromLon = round(d.startLongitude, 4);
         const toLat = round(d.endLatitude, 4);
         const toLon = round(d.endLongitude, 4);
-        if (fromLat !== null && fromLon !== null && mayShareLocation(fromLat, fromLon, geofences)) {
+        if (
+          fromLat !== null &&
+          fromLon !== null &&
+          mayShareLocation(d.startLatitude, d.startLongitude, geofences) &&
+          mayShareLocation(fromLat, fromLon, geofences)
+        ) {
           Object.assign(out, { from_lat: fromLat, from_lon: fromLon });
         }
-        if (toLat !== null && toLon !== null && mayShareLocation(toLat, toLon, geofences)) {
+        if (
+          toLat !== null &&
+          toLon !== null &&
+          mayShareLocation(d.endLatitude, d.endLongitude, geofences) &&
+          mayShareLocation(toLat, toLon, geofences)
+        ) {
           Object.assign(out, { to_lat: toLat, to_lon: toLon });
         }
         const fromAddress = safeAddress(d.startAddress, geofences, {
@@ -119,7 +135,7 @@ export const getDrives: ToolDefinition = {
         drives: drives.length,
         distance_km: round(distance, 1),
         energy_kwh: round(energy, 1),
-        avg_wh_per_km: distance > 0 ? round((energy * 1000) / distance, 0) : null,
+        avg_wh_per_km: measuredDistance > 0 ? round((measuredEnergy * 1000) / measuredDistance, 0) : null,
       },
       total_count: drives.length,
       items: drives.slice(0, limit).map(item),

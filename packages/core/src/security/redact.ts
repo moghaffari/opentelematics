@@ -1,5 +1,5 @@
 /** 17 characters without I, O and Q. The letter requirement spares numeric vehicle ids. */
-const VIN_PATTERN = /(?<![A-Za-z0-9])(?=[0-9]*[A-Z])[A-HJ-NPR-Z0-9]{17}(?![A-Za-z0-9])/g;
+const VIN_PATTERN = /(?<![A-Za-z0-9])(?=[0-9]*[A-Z])[A-HJ-NPR-Z0-9]{17}(?![A-Za-z0-9])/gi;
 
 /** True when the text holds something shaped like a VIN. */
 export function containsVin(text: string): boolean {

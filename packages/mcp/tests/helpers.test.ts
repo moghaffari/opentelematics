@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Geofence, Vehicle } from '@opentelematics/core';
+import { maskPlaceNames } from '../src/places.js';
 import {
   ToolError,
   aiSafeVehicleName,
@@ -150,6 +151,13 @@ describe('places', () => {
     const home = place('home', 'Home', { hiddenFromAi: true });
     expect(placeForPoint(52.52, 13.405, [big, home])).toBe('unnamed place');
   });
+
+  it('masks both name and aiName for hidden places', () => {
+    const clinic = place('clinic', '123 Clinic Rd', { aiName: 'Dr Smith', hiddenFromAi: true });
+    expect(maskPlaceNames('Stop at 123 Clinic Rd to see Dr Smith', [clinic])).toBe(
+      'Stop at unnamed place to see unnamed place',
+    );
+  });
 });
 
 describe('cleanText', () => {
@@ -170,6 +178,13 @@ describe('cleanText', () => {
       expect(out.replace(/[^A-Z0-9]/g, ''), text).not.toContain('RF000001');
     }
     expect(cleanText('AC 11 KW DC 150 KW TESLA SUPERCHARGER')).toBe('AC 11 KW DC 150 KW TESLA SUPERCHARGER');
+  });
+
+  it('hides grouped VINs written in lower or mixed case', () => {
+    for (const text of ['VIN 5yj ygdee0 rf000001 ok', 'car 5yj-ygdee0-rf000001', 'car 5Yj.yGdee0.Rf000001']) {
+      const out = cleanText(text) ?? '';
+      expect(out.toUpperCase().replace(/[^A-Z0-9]/g, ''), text).not.toContain('RF000001');
+    }
   });
 
   it('cuts very long text early and still returns 200 characters', () => {

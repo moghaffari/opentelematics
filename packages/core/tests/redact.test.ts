@@ -12,6 +12,11 @@ describe('VIN redaction', () => {
     expect(redactVins(`volvo-${VIN}: {"vin":"${VIN}"}`)).toBe('volvo-[VIN]: {"vin":"[VIN]"}');
   });
 
+  it('removes VINs written in lower or mixed case', () => {
+    expect(redactVins(`GET /vehicles/${VIN.toLowerCase()}/state failed`)).toBe('GET /vehicles/[VIN]/state failed');
+    expect(redactVins(`car ${VIN.slice(0, 9).toLowerCase()}${VIN.slice(9)}`)).toBe('car [VIN]');
+  });
+
   it('keeps numeric vehicle ids and longer identifiers', () => {
     const text = 'tesla-14925799771238890 request 0A1B2C3D4E5F60718293A4B5C6D7E8F9';
     expect(redactVins(text)).toBe(text);

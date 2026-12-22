@@ -141,6 +141,33 @@ describe('get_charging', () => {
     expect(plain.items[0]).not.toHaveProperty('lat');
   });
 
+  it('does not share coordinates that round into a hidden place', async () => {
+    await f.storage.upsertGeofence({
+      id: 'hidden-edge',
+      name: 'Secret Edge',
+      aiName: 'Dr Smith',
+      hiddenFromAi: true,
+      latitude: 48.13706,
+      longitude: 11.575,
+      radiusM: 50,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    // Away from the fixture's places. Raw point is ~50.1 m from center (outside), while
+    // round(48.137511, 4) = 48.1375 (~48.9 m, inside).
+    await f.storage.upsertChargeSession(
+      charge(TESLA_ID, Date.UTC(2026, 5, 11, 20), {
+        latitude: 48.137511,
+        longitude: 11.575,
+        geofenceId: null,
+        address: null,
+      }),
+    );
+    const answer = await run(f, { car: 'Tesla Model Y' }, ['read:location']);
+    expect(answer.items[0]).not.toHaveProperty('lat');
+    expect(answer.items[0]).not.toHaveProperty('lon');
+  });
+
   it('never adds two currencies together', async () => {
     await f.storage.upsertChargeSession(charge(TESLA_ID, Date.UTC(2026, 5, 2), { cost: 10, currency: 'EUR' }));
     await f.storage.upsertChargeSession(charge(TESLA_ID, Date.UTC(2026, 5, 3), { cost: 5.5, currency: 'EUR' }));

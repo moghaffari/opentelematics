@@ -43,12 +43,19 @@ const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\
 export function maskPlaceNames(text: string, geofences: readonly Geofence[]): string {
   let out = text;
   // Longest names first, so "Home Garage" is replaced before "Home".
-  const named = geofences
-    .filter((g) => g.hiddenFromAi || cleanText(g.aiName))
-    .map((g) => ({ name: cleanText(g.name), with: g.hiddenFromAi ? UNNAMED_PLACE : cleanText(g.aiName)! }))
-    .filter((g): g is { name: string; with: string } => !!g.name && g.name.length >= 3)
-    .sort((a, b) => b.name.length - a.name.length);
-  for (const g of named) {
+  const replacements: { name: string; with: string }[] = [];
+  for (const g of geofences) {
+    const cleanName = cleanText(g.name);
+    const cleanAi = cleanText(g.aiName);
+    if (g.hiddenFromAi) {
+      if (cleanName && cleanName.length >= 3) replacements.push({ name: cleanName, with: UNNAMED_PLACE });
+      if (cleanAi && cleanAi.length >= 3) replacements.push({ name: cleanAi, with: UNNAMED_PLACE });
+    } else if (cleanAi && cleanName && cleanName.length >= 3) {
+      replacements.push({ name: cleanName, with: cleanAi });
+    }
+  }
+  replacements.sort((a, b) => b.name.length - a.name.length);
+  for (const g of replacements) {
     out = out.replace(new RegExp(escapeRegExp(g.name), 'gi'), g.with);
   }
   return out;
