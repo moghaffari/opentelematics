@@ -1,6 +1,6 @@
 # Testing BMW support with a real car
 
-BMW support was built from BMW's documentation and has never run against a real car. One test with a real BMW or MINI shows what works. Two people can do it: the **owner** of the car, and the **host** who runs the app.
+BMW support was built from BMW's documentation and has run on only one real car so far. Each further test with a real BMW or MINI shows what works. Two people can do it: the **owner** of the car, and the **host** who runs the app.
 
 ## For the owner
 
@@ -42,7 +42,7 @@ node --env-file=.env /path/to/opentelematics/apps/node/dist/index.js
 - [ ] After a drive: the distance is right.
 - [ ] While charging: the app shows it within about 40 minutes.
 - [ ] A day after a charge: exact times, energy from the grid and the right battery levels.
-- [ ] After three or four days: charges from the past year have appeared, without duplicates.
+- [ ] After three or four days: charges from the past year have appeared under **Charging & Receipts**, without duplicates. **BMW Setup** shows the progress and any error.
 - [ ] No "limit is used up" message.
 
 Report the model, year and country, what was wrong or missing, and any error text. **Leave out the VIN, location, client ID and codes.**

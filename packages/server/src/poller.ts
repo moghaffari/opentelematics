@@ -18,7 +18,7 @@ import {
   type VehicleOnlineState,
 } from '@opentelematics/core';
 import { priceCharge } from './charge-cost.js';
-import { importChargeHistoryIfDue } from './charge-history.js';
+import { importChargeHistory } from './charge-history.js';
 import { deliverNotification, notifyVehicleAlerts } from './notifications.js';
 import {
   ERROR_RETRY_MS,
@@ -230,7 +230,7 @@ export async function pollVehicleIfDue(
     const result = await pollVehicleOnce(deps, vehicle, { source: 'poll', statusOnly });
     if (result.polled) {
       const { pauseLocationLogging } = await loadPrivacyConfig(deps);
-      await importChargeHistoryIfDue(deps, result.vehicle, !pauseLocationLogging);
+      await importChargeHistory(deps, result.vehicle, { includeLocation: !pauseLocationLogging });
     }
     return result;
   } catch (err) {

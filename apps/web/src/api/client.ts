@@ -399,6 +399,12 @@ export const api = {
       method: 'POST',
     }),
 
+  importBmwCharges: () =>
+    request<{ ok: boolean; found: number; stored: number; warning: string | null }>(
+      '/api/onboarding/bmw/import-charges',
+      { method: 'POST' },
+    ),
+
   // Demo Mode Simulation Controls
   triggerDemoAction: (vehicleId: string, action: DemoAction, seconds?: number) =>
     request<{

@@ -66,7 +66,7 @@ ON-3 virtual key pairing, and CH-5 and CH-6 smart and solar charging control. Al
 |---|---|
 | Tesla Fleet API | Connected (poll mode) |
 | Volvo Connected Vehicle and Energy API | Connected |
-| BMW CarData (BMW, MINI) | Connected over REST, not yet tested with a real car |
+| BMW CarData (BMW, MINI) | Connected over REST; live values seen on one real car, charging history not confirmed yet |
 | Simulator | Connected in demo mode |
 | Smartcar (~40 brands) | Tested library, not connected to the app |
 

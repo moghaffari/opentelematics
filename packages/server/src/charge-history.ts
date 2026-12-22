@@ -1,4 +1,11 @@
-import type { ChargeRecord, ChargeSession, Geofence, Tariff, Vehicle } from '@opentelematics/core';
+import {
+  redactVins,
+  type ChargeRecord,
+  type ChargeSession,
+  type Geofence,
+  type Tariff,
+  type Vehicle,
+} from '@opentelematics/core';
 import { priceCharge } from './charge-cost.js';
 import type { ServerDeps } from './types.js';
 
@@ -13,6 +20,8 @@ const OVERLAP_MS = 7 * DAY_MS;
 const MATCH_MARGIN_MS = 2 * DAY_MS;
 /** Shared by all cars of a maker, to stay inside the requests kept in reserve. */
 const MAX_IMPORTS_PER_DAY = 4;
+/** Between two imports of the same car. */
+const MIN_INTERVAL_MS = 60_000;
 /** Keeps one run within the database limits of Cloudflare's free plan. */
 const MAX_CHANGES_PER_RUN = 15;
 /** Above what a home charger delivers; the same limit the live detection uses. */
@@ -23,6 +32,9 @@ interface ImportState {
   /** Everything after this has been read; `null` when the past is done. */
   pastFrom: number | null;
   pastUntil: number;
+  lastRunAt?: number | null;
+  lastFound?: number | null;
+  lastError?: string | null;
 }
 
 const stateKey = (vehicleId: string) => `charge_history.${vehicleId}`;
@@ -123,7 +135,7 @@ function withCost(
 
 /**
  * Stores the maker's records, newest first. A record takes the place of the approximate session of
- * the same charge. Returns the start of the last record handled when there were too many for one run.
+ * the same charge. `stoppedAt` is the start of the first record left over when there were too many for one run.
  */
 async function storeRecords(
   deps: ServerDeps,
@@ -131,8 +143,8 @@ async function storeRecords(
   records: ChargeRecord[],
   period: { from: number; to: number },
   now: number,
-): Promise<number | null> {
-  if (records.length === 0) return null;
+): Promise<{ stoppedAt: number | null; stored: number }> {
+  if (records.length === 0) return { stoppedAt: null, stored: 0 };
   const { storage } = deps;
   const newestFirst = [...records].sort((a, b) => b.startedAt - a.startedAt);
   const lastEnd = Math.max(...records.map((r) => r.endedAt));
@@ -159,6 +171,7 @@ async function storeRecords(
   }
 
   let changes = 0;
+  let written = 0;
   for (const record of newestFirst) {
     const approximate = (matches.get(record) ?? []).sort(
       (a, b) =>
@@ -168,7 +181,7 @@ async function storeRecords(
     // Also true for a charge imported from another app
     const known = exact.some((c) => overlapMs(record, c) > 0);
     if (known && approximate.length === 0) continue;
-    if (changes >= MAX_CHANGES_PER_RUN) return record.startedAt;
+    if (changes >= MAX_CHANGES_PER_RUN) return { stoppedAt: record.startedAt, stored: written };
 
     if (!known) {
       const existing = approximate.shift() ?? null;
@@ -178,6 +191,7 @@ async function storeRecords(
       if (existing) await storage.correctChargeSession(complete);
       else await storage.upsertChargeSession(complete);
       changes += 1;
+      written += 1;
     }
     // The rest describe the same charge; anything the owner added to one is kept
     for (const duplicate of approximate.filter((c) => !hasOwnerData(c))) {
@@ -185,38 +199,56 @@ async function storeRecords(
       changes += 1;
     }
   }
-  return null;
+  return { stoppedAt: null, stored: written };
 }
 
+export type ChargeImportResult =
+  | { status: 'done'; found: number; stored: number }
+  | { status: 'nothing_due' }
+  /** `running`: another import of this car has just started. */
+  | { status: 'limited' | 'running'; retryAt: number }
+  | { status: 'failed'; message: string };
+
 /**
- * Reads the maker's own charging records: new ones once a day, and those of the past year in steps
- * after connecting. Never throws, because the car's regular updates must go on without it.
+ * Reads the next part of the maker's own charging records: new ones once a day, and those of the
+ * past year in steps after connecting. With `onRequest`, new ones are read even before a day is over.
+ * Never throws, because the car's regular updates must go on without it.
  */
-export async function importChargeHistoryIfDue(
+export async function importChargeHistory(
   deps: ServerDeps,
   vehicle: Vehicle,
-  includeLocation: boolean,
-): Promise<void> {
+  { includeLocation, onRequest = false }: { includeLocation: boolean; onRequest?: boolean },
+): Promise<ChargeImportResult> {
   const provider = deps.providers.get(vehicle.providerId);
-  if (!provider?.getChargeHistory) return;
+  if (!provider?.getChargeHistory) return { status: 'nothing_due' };
   const now = deps.now ? deps.now() : Date.now();
+  let state: ImportState | null = null;
   try {
-    const state = await loadState(deps, vehicle.id, now);
-    const recentDue = now - state.recentAt >= DAY_MS;
-    if (!recentDue && state.pastFrom === null) return;
+    state = await loadState(deps, vehicle.id, now);
+    const recentDue = now - state.recentAt >= DAY_MS || (onRequest && state.pastFrom === null);
+    if (!recentDue && state.pastFrom === null) return { status: 'nothing_due' };
+
+    // The owner's request and the regular update could otherwise store the same charge twice
+    const turn = await deps.storage.consumeRateLimit(
+      `charge_history_turn:${vehicle.id}`,
+      1,
+      MIN_INTERVAL_MS,
+      now,
+    );
+    if (!turn.allowed) return { status: 'running', retryAt: now + turn.retryAfterSec * 1000 };
     const slot = await deps.storage.consumeRateLimit(
       `charge_history:${vehicle.providerId}`,
       MAX_IMPORTS_PER_DAY,
       DAY_MS,
       now,
     );
-    if (!slot.allowed) return;
+    if (!slot.allowed) return { status: 'limited', retryAt: now + slot.retryAfterSec * 1000 };
 
     const period = recentDue
       ? { from: state.recentAt - OVERLAP_MS, to: now }
       : { from: Math.max(state.pastUntil, state.pastFrom! - PERIOD_MS), to: state.pastFrom! };
     const records = await provider.getChargeHistory(vehicle, period, { includeLocation });
-    const stoppedAt = await storeRecords(deps, vehicle, records, period, now);
+    const { stoppedAt, stored } = await storeRecords(deps, vehicle, records, period, now);
 
     if (recentDue) {
       if (stoppedAt === null) state.recentAt = now;
@@ -225,11 +257,55 @@ export async function importChargeHistoryIfDue(
       const reached = stoppedAt === null ? period.from : stoppedAt + 1000;
       state.pastFrom = reached > state.pastUntil ? reached : null;
     }
+    Object.assign(state, { lastRunAt: now, lastFound: records.length, lastError: null });
     await deps.storage.setSetting(stateKey(vehicle.id), JSON.stringify(state), now);
+    return { status: 'done', found: records.length, stored };
   } catch (err) {
-    console.warn(
-      '[opentelematics] Charging history could not be read:',
-      err instanceof Error ? err.message : 'unknown error',
-    );
+    const message = redactVins(err instanceof Error ? err.message : 'unknown error');
+    console.warn('[opentelematics] Charging history could not be read:', message);
+    if (state) {
+      // Read again: progress must not be saved for a run that did not finish
+      const saved = await loadState(deps, vehicle.id, now).catch(() => null);
+      if (saved) {
+        await deps.storage
+          .setSetting(
+            stateKey(vehicle.id),
+            JSON.stringify({ ...saved, lastRunAt: now, lastError: message }),
+            now,
+          )
+          .catch(() => {});
+      }
+    }
+    return { status: 'failed', message };
   }
+}
+
+export interface ChargeImportProgress {
+  vehicleId: string;
+  name: string;
+  /** Charges after this have been read; `null` before the first import. */
+  importedBackTo: number | null;
+  /** The whole past year has been read. */
+  complete: boolean;
+  lastRunAt: number | null;
+  /** How many charges the maker returned in the last import that worked. */
+  lastFound: number | null;
+  lastError: string | null;
+}
+
+export async function getChargeImportProgress(
+  deps: ServerDeps,
+  vehicle: Vehicle,
+): Promise<ChargeImportProgress> {
+  const state = await loadState(deps, vehicle.id, deps.now ? deps.now() : Date.now());
+  const started = state.pastFrom === null || state.pastFrom < state.pastUntil + HISTORY_MS;
+  return {
+    vehicleId: vehicle.id,
+    name: vehicle.displayName,
+    importedBackTo: started ? (state.pastFrom ?? state.pastUntil) : null,
+    complete: state.pastFrom === null,
+    lastRunAt: state.lastRunAt ?? null,
+    lastFound: state.lastFound ?? null,
+    lastError: state.lastError ?? null,
+  };
 }
