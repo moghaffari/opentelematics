@@ -9,6 +9,7 @@ import type {
 
 export const VALID_AUTH_STRATEGIES: readonly AuthStrategy[] = [
   'oauth2-pkce',
+  'oauth2-device-code',
   'api-key',
   'username-password-unofficial',
   'none',

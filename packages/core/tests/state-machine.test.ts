@@ -284,3 +284,71 @@ describe('VehicleStateMachine', () => {
     expect(drivingPaused.nextPollDelaySec).toBeNull();
   });
 });
+
+describe('checks far apart (makers with a daily request limit)', () => {
+  const MIN = 60_000;
+  const T0 = Date.UTC(2026, 5, 1, 8);
+  const config = { ...POLLING_PRESETS.frugal, sparse: true };
+  const snap = (minute: number, soc: number, odometerKm: number, charging = false) =>
+    makeSnapshot({
+      timestamp: T0 + minute * MIN,
+      battery: { soc },
+      drive: { odometerKm },
+      charging: charging ? { state: 'charging', powerKw: 11 } : { state: 'disconnected' },
+    });
+  const machine = () => new VehicleStateMachine({ vehicleId: 'veh-1', nominalBatteryCapacityKwh: 80 });
+
+  it('counts a charge from the last check before it and marks its times approximate', () => {
+    const m = machine();
+    m.processSnapshot(snap(0, 40, 100), config);
+    m.processSnapshot(snap(36, 45, 100, true), config);
+    const { chargesToSave } = m.processSnapshot(snap(72, 50, 100), config);
+    expect(chargesToSave).toHaveLength(1);
+    expect(chargesToSave[0]).toMatchObject({
+      status: 'completed',
+      startedAt: T0,
+      startSoc: 40,
+      endSoc: 50,
+      energyAddedKwh: 8,
+      reconstructed: true,
+    });
+  });
+
+  it('keeps a drive that began after a charge in the same gap', () => {
+    const m = machine();
+    m.processSnapshot(snap(0, 40, 100), config);
+    m.processSnapshot(snap(36, 60, 100, true), config);
+    const { chargesToSave, drivesToSave } = m.processSnapshot(snap(72, 55, 130), config);
+    expect(chargesToSave).toMatchObject([{ status: 'completed', endSoc: 60, energyAddedKwh: 16 }]);
+    expect(drivesToSave).toMatchObject([
+      { distanceKm: 30, reconstructed: true, energyUsedKwh: null },
+    ]);
+  });
+
+  it('splits two charges with a drive between them', () => {
+    const m = machine();
+    m.processSnapshot(snap(0, 40, 100, true), config);
+    const { chargesToSave, drivesToSave } = m.processSnapshot(snap(36, 50, 130, true), config);
+    expect(chargesToSave.map((c) => c.status)).toEqual(['completed', 'in_progress']);
+    expect(chargesToSave[1]?.id).not.toBe(chargesToSave[0]?.id);
+    expect(drivesToSave).toMatchObject([{ distanceKm: 30 }]);
+  });
+
+  it('leaves frequent checks as they were', () => {
+    const m = machine();
+    m.processSnapshot(snap(0, 40, 100));
+    m.processSnapshot(snap(1, 41, 100, true));
+    const { chargesToSave } = m.processSnapshot(snap(2, 42, 100));
+    expect(chargesToSave[0]).toMatchObject({ startedAt: T0 + MIN, startSoc: 41 });
+    expect(chargesToSave[0]?.reconstructed).toBeFalsy();
+  });
+});
+
+it('estimates charged energy from the battery level when the car does not report it', () => {
+  const m = new VehicleStateMachine({ vehicleId: 'veh-1', nominalBatteryCapacityKwh: 69 });
+  const at = (timestamp: number, soc: number, state: 'charging' | 'complete') =>
+    m.processSnapshot(makeSnapshot({ timestamp, battery: { soc }, charging: { state } }));
+  at(1_000_000, 50, 'charging');
+  const { chargesToSave } = at(1_060_000, 60, 'complete');
+  expect(chargesToSave[0]).toMatchObject({ status: 'completed', energyAddedKwh: 6.9 });
+});

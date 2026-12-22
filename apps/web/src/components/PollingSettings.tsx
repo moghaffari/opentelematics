@@ -194,120 +194,131 @@ export function PollingSettings({ vehicle, monthlyHardCapUsd, onSaved }: Polling
         </div>
       )}
 
-      {car && (
-        <button
-          type="button"
-          disabled={saving}
-          aria-pressed={usesDefault && !draft}
-          onClick={() => save(null)}
-          className={`w-full ${cardClass(usesDefault && !draft)}`}
-        >
-          <span className="font-bold text-sm text-zinc-100">Use default</span>
-          <span className="block text-xs text-zinc-400 mt-1">
-            Driving every {formatInterval(overview.default.config.drivingIntervalSec)}, charging
-            every {formatInterval(overview.default.config.chargingIntervalSec)}, parked every{' '}
-            {formatInterval(overview.default.config.parkedCheckIntervalSec)}
-          </span>
-        </button>
-      )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        {overview.presets.map(({ choice, config, estimate }) => {
-          const meta = PRESET_META[choice.profile];
-          const active = !draft && !usesDefault && current.choice.profile === choice.profile;
-          return (
+      {car?.dailyRequestLimit ? (
+        <p className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 text-xs text-zinc-300">
+          The maker allows {car.dailyRequestLimit} requests a day for your account, so this car is
+          checked about every {formatInterval(Math.round(car.config.parkedCheckIntervalSec / 60) * 60)}.
+          This cannot be changed.
+        </p>
+      ) : (
+        <>
+          {car && (
             <button
-              key={choice.profile}
               type="button"
               disabled={saving}
-              aria-pressed={active}
-              onClick={() => save(choice)}
-              className={cardClass(active)}
+              aria-pressed={usesDefault && !draft}
+              onClick={() => save(null)}
+              className={`w-full ${cardClass(usesDefault && !draft)}`}
             >
-              <span className="flex items-center justify-between gap-2">
-                <span className="font-bold text-sm text-zinc-100">{meta?.title}</span>
-                <CostBadge estimate={estimate} />
-              </span>
-              <span className="block text-xs text-zinc-400 mt-1.5">{meta?.subtitle}</span>
-              <span className="mt-3 pt-3 border-t border-zinc-800/80 block space-y-0.5 text-[11px] text-zinc-400">
-                <span className="block">
-                  Driving: <strong className="text-zinc-200">{formatInterval(config.drivingIntervalSec)}</strong>
-                </span>
-                <span className="block">
-                  Charging: <strong className="text-zinc-200">{formatInterval(config.chargingIntervalSec)}</strong>
-                </span>
+              <span className="font-bold text-sm text-zinc-100">Use default</span>
+              <span className="block text-xs text-zinc-400 mt-1">
+                Driving every {formatInterval(overview.default.config.drivingIntervalSec)}, charging
+                every {formatInterval(overview.default.config.chargingIntervalSec)}, parked every{' '}
+                {formatInterval(overview.default.config.parkedCheckIntervalSec)}
               </span>
             </button>
-          );
-        })}
-        <button
-          type="button"
-          disabled={saving}
-          aria-pressed={customSelected}
-          onClick={() =>
-            setDraft({
-              drivingIntervalSec: current.config.drivingIntervalSec,
-              chargingIntervalSec: current.config.chargingIntervalSec,
-              parkedCheckIntervalSec: current.config.parkedCheckIntervalSec,
-            })
-          }
-          className={cardClass(customSelected)}
-        >
-          <span className="font-bold text-sm text-zinc-100">Custom</span>
-          <span className="block text-xs text-zinc-400 mt-1.5">Choose your own intervals</span>
-        </button>
-      </div>
+          )}
 
-      {customSelected && (
-        <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {INTERVAL_FIELDS.map(({ key, label, options }) => {
-              const { min, max } = overview.limits[key];
-              const values = [...new Set([...options, intervals[key]])]
-                .filter((sec) => sec >= min && sec <= max)
-                .sort((a, b) => a - b);
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            {overview.presets.map(({ choice, config, estimate }) => {
+              const meta = PRESET_META[choice.profile];
+              const active = !draft && !usesDefault && current.choice.profile === choice.profile;
               return (
-                <label key={key} className="block text-xs text-zinc-400">
-                  {label}
-                  <select
-                    value={intervals[key]}
-                    disabled={saving}
-                    onChange={(e) =>
-                      setDraft({
-                        drivingIntervalSec: intervals.drivingIntervalSec,
-                        chargingIntervalSec: intervals.chargingIntervalSec,
-                        parkedCheckIntervalSec: intervals.parkedCheckIntervalSec,
-                        [key]: Number(e.target.value),
-                      })
-                    }
-                    className="mt-1 w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 focus:outline-none focus:border-emerald-500"
-                  >
-                    {values.map((sec) => (
-                      <option key={sec} value={sec}>
-                        Every {formatInterval(sec)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <button
+                  key={choice.profile}
+                  type="button"
+                  disabled={saving}
+                  aria-pressed={active}
+                  onClick={() => save(choice)}
+                  className={cardClass(active)}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sm text-zinc-100">{meta?.title}</span>
+                    <CostBadge estimate={estimate} />
+                  </span>
+                  <span className="block text-xs text-zinc-400 mt-1.5">{meta?.subtitle}</span>
+                  <span className="mt-3 pt-3 border-t border-zinc-800/80 block space-y-0.5 text-[11px] text-zinc-400">
+                    <span className="block">
+                      Driving: <strong className="text-zinc-200">{formatInterval(config.drivingIntervalSec)}</strong>
+                    </span>
+                    <span className="block">
+                      Charging: <strong className="text-zinc-200">{formatInterval(config.chargingIntervalSec)}</strong>
+                    </span>
+                  </span>
+                </button>
               );
             })}
-          </div>
-          <div className="flex items-center justify-end gap-3">
-            {draft ? (
-              draftEstimate && <CostBadge estimate={draftEstimate} />
-            ) : (
-              <CostBadge estimate={current.estimate} />
-            )}
             <button
               type="button"
-              disabled={saving || !draft}
-              onClick={() => draft && save({ profile: 'custom', ...draft })}
-              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-xs transition cursor-pointer"
+              disabled={saving}
+              aria-pressed={customSelected}
+              onClick={() =>
+                setDraft({
+                  drivingIntervalSec: current.config.drivingIntervalSec,
+                  chargingIntervalSec: current.config.chargingIntervalSec,
+                  parkedCheckIntervalSec: current.config.parkedCheckIntervalSec,
+                })
+              }
+              className={cardClass(customSelected)}
             >
-              {saving ? 'Saving…' : 'Save intervals'}
+              <span className="font-bold text-sm text-zinc-100">Custom</span>
+              <span className="block text-xs text-zinc-400 mt-1.5">Choose your own intervals</span>
             </button>
           </div>
-        </div>
+
+          {customSelected && (
+            <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {INTERVAL_FIELDS.map(({ key, label, options }) => {
+                  const { min, max } = overview.limits[key];
+                  const values = [...new Set([...options, intervals[key]])]
+                    .filter((sec) => sec >= min && sec <= max)
+                    .sort((a, b) => a - b);
+                  return (
+                    <label key={key} className="block text-xs text-zinc-400">
+                      {label}
+                      <select
+                        value={intervals[key]}
+                        disabled={saving}
+                        onChange={(e) =>
+                          setDraft({
+                            drivingIntervalSec: intervals.drivingIntervalSec,
+                            chargingIntervalSec: intervals.chargingIntervalSec,
+                            parkedCheckIntervalSec: intervals.parkedCheckIntervalSec,
+                            [key]: Number(e.target.value),
+                          })
+                        }
+                        className="mt-1 w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 focus:outline-none focus:border-emerald-500"
+                      >
+                        {values.map((sec) => (
+                          <option key={sec} value={sec}>
+                            Every {formatInterval(sec)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-end gap-3">
+                {draft ? (
+                  draftEstimate && <CostBadge estimate={draftEstimate} />
+                ) : (
+                  <CostBadge estimate={current.estimate} />
+                )}
+                <button
+                  type="button"
+                  disabled={saving || !draft}
+                  onClick={() => draft && save({ profile: 'custom', ...draft })}
+                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-xs transition cursor-pointer"
+                >
+                  {saving ? 'Saving…' : 'Save intervals'}
+                </button>
+              </div>
+            </div>
+          )}
+
+        </>
       )}
 
       <p className="text-xs text-zinc-500">

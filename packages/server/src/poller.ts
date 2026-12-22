@@ -34,6 +34,9 @@ export const BUDGET_CONFIG_SETTING_KEY = 'cost_governor.budget_config';
 export const ALERT_CONFIG_SETTING_KEY = 'alerts.config';
 export const PRIVACY_CONFIG_SETTING_KEY = 'privacy.config';
 
+/** Manual updates a day when the maker limits requests; more would starve the regular checks. */
+const MAX_LIMITED_MANUAL_POLLS = 5;
+
 export const DEFAULT_PRIVACY_CONFIG: PrivacyConfig = {
   pauseLocationLogging: false,
   retentionDays: null,
@@ -159,6 +162,26 @@ export async function pollVehicleOnce(
   options?: PollOptions,
 ): Promise<PollVehicleResult> {
   const now = deps.now ? deps.now() : Date.now();
+  const dailyLimit = deps.providers.get(vehicle.providerId)?.dailyRequestLimit;
+  if (dailyLimit && options?.source === 'manual') {
+    const slot = await deps.storage.consumeRateLimit(
+      `manual_poll:${vehicle.providerId}`,
+      MAX_LIMITED_MANUAL_POLLS,
+      24 * 60 * 60_000,
+      now,
+    );
+    // Returned before the schedule is touched, so a refusal cannot delay the next check
+    if (!slot.allowed) {
+      return {
+        polled: false,
+        skipped: true,
+        reason: `The maker allows only ${dailyLimit} requests a day, so manual updates are limited to ${MAX_LIMITED_MANUAL_POLLS} a day. The car keeps updating on its own.`,
+        onlineState: vehicle.onlineState,
+        vehicle,
+        nextPollDelaySec: null,
+      };
+    }
+  }
   const { machine, result } = await executePoll(deps, vehicle, now, options);
 
   const config = await resolvePollingConfig(deps, result.vehicle);
@@ -207,13 +230,17 @@ export async function pollVehicleIfDue(
   try {
     return await pollVehicleOnce(deps, vehicle, { source: 'poll', statusOnly });
   } catch (err) {
+    // Retrying every minute would use up a daily request limit
+    const retryMs = deps.providers.get(vehicle.providerId)?.dailyRequestLimit
+      ? (await resolvePollingConfig(deps, vehicle)).parkedCheckIntervalSec * 1000
+      : ERROR_RETRY_MS;
     await savePollSchedule(
       deps,
       vehicle.id,
       {
         quietUntil: schedule?.quietUntil ?? null,
         parkedPollAttempt: schedule?.parkedPollAttempt ?? 0,
-        nextCheckAt: now + withTickTolerance(ERROR_RETRY_MS),
+        nextCheckAt: now + withTickTolerance(retryMs),
       },
       now,
     );

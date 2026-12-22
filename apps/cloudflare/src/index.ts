@@ -20,6 +20,7 @@ import {
   createApp,
   loadPrivacyConfig,
   loadTeslaProviderFromStorage,
+  loadBmwProviderFromStorage,
   loadVolvoProviderFromStorage,
   isDisabledDemoUser,
   EventHub,
@@ -167,19 +168,28 @@ function resolveSecrets(env: CloudflareEnv): { encryptionKey: string; sessionSec
   };
 }
 
-function getProviderLoadFlags(pathname: string): { loadTesla: boolean; loadVolvo: boolean } {
+interface ProviderLoadFlags {
+  loadTesla?: boolean;
+  loadVolvo?: boolean;
+  loadBmw?: boolean;
+}
+
+const ALL_PROVIDERS: ProviderLoadFlags = { loadTesla: true, loadVolvo: true, loadBmw: true };
+
+function getProviderLoadFlags(pathname: string): ProviderLoadFlags {
   if (/^\/api\/vehicles\/[^/]+\/poll$/.test(pathname) || pathname === '/api/budget' || pathname.startsWith('/api/polling')) {
-    return { loadTesla: true, loadVolvo: true };
+    return ALL_PROVIDERS;
   }
   return {
     loadTesla: pathname.startsWith('/api/onboarding/tesla/'),
     loadVolvo: pathname.startsWith('/api/onboarding/volvo/'),
+    loadBmw: pathname.startsWith('/api/onboarding/bmw/'),
   };
 }
 
 async function buildDeps(
   env: CloudflareEnv,
-  opts: { loadTesla?: boolean; loadVolvo?: boolean } = {},
+  opts: ProviderLoadFlags = {},
 ): Promise<ServerDeps> {
   const { encryptionKey, sessionSecret } = resolveSecrets(env);
   const driver = new D1SqlDriver(env.DB as unknown as D1DatabaseLike);
@@ -238,6 +248,17 @@ async function buildDeps(
       }
     } catch (err) {
       console.warn('[opentelematics] Failed to load stored Volvo provider:', errorForLog(err));
+    }
+  }
+
+  if (opts.loadBmw) {
+    try {
+      const bmwProvider = await loadBmwProviderFromStorage(storage, encryptionKey);
+      if (bmwProvider) {
+        providers.register(bmwProvider);
+      }
+    } catch (err) {
+      console.warn('[opentelematics] Failed to load stored BMW provider:', errorForLog(err));
     }
   }
 
@@ -578,7 +599,7 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: CloudflareEnv, ctx: ExecutionContext): Promise<void> {
-    const deps = await buildDeps(env, { loadTesla: true, loadVolvo: true });
+    const deps = await buildDeps(env, ALL_PROVIDERS);
     if (env.VEHICLE_DO) deps.eventHub = createLiveEventHub(env.VEHICLE_DO, ctx);
     if (deps.demoMode && deps.simulator) {
       await seedDemoData(deps.storage, deps.simulator);

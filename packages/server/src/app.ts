@@ -147,7 +147,9 @@ import {
   syncVolvoVehicles,
   type StoredVolvoCredentialPayload,
 } from './volvo-loader.js';
-import type { AuthUserView, AuthVariables, ServerDeps } from './types.js';
+import { BmwLimitError, BmwSignInExpiredError } from './bmw-loader.js';
+import { registerBmwRoutes } from './bmw-routes.js';
+import type { AppEnv, AuthUserView, ServerDeps } from './types.js';
 
 const TESLA_PUBLIC_KEY_SETTING = 'tesla.public_key_pem';
 const TESLA_PRIVATE_KEY_SETTING = 'tesla.private_key_encrypted';
@@ -375,9 +377,6 @@ function parseCookieValue(cookieHeader: string | undefined, name: string): strin
   return null;
 }
 
-type AppEnv = {
-  Variables: AuthVariables;
-};
 
 function toUserView(user: User): AuthUserView {
   return {
@@ -2502,6 +2501,13 @@ function validateOnboardingRedirectUri(
     }
   });
 
+  registerBmwRoutes(app, deps, {
+    ownerOnly: requireAuthorized(['owner']),
+    recordAudit,
+    fetchImpl,
+    nowFn,
+  });
+
   // ---------------------------------------------------------------------------
   // Vehicles (Strictly Read-Only)
   // ---------------------------------------------------------------------------
@@ -2659,8 +2665,13 @@ function validateOnboardingRedirectUri(
       return c.json({ error: 'NOT_FOUND', message: 'Vehicle not found' }, 404);
     }
 
-    const result = await pollVehicleOnce(resolvedDeps, vehicle, { source: 'manual' });
-    return c.json(result);
+    try {
+      return c.json(await pollVehicleOnce(resolvedDeps, vehicle, { source: 'manual' }));
+    } catch (err) {
+      // Such as a used-up limit or an ended sign-in, which only the owner can act on
+      if (!(err instanceof BmwSignInExpiredError || err instanceof BmwLimitError)) throw err;
+      return c.json({ error: 'UPDATE_FAILED', message: err.message }, 409);
+    }
   });
 
   app.get(
@@ -3150,6 +3161,8 @@ function validateOnboardingRedirectUri(
   async function applyPollingChange(vehicles: readonly Vehicle[]): Promise<void> {
     const now = nowFn();
     for (const vehicle of vehicles) {
+      // These settings do not apply to it, and an extra check would cost one of its requests
+      if (deps.providers.get(vehicle.providerId)?.dailyRequestLimit) continue;
       const schedule = await loadPollSchedule(resolvedDeps, vehicle.id);
       if (!schedule) continue;
       const config = await resolvePollingConfig(resolvedDeps, vehicle);
@@ -3178,15 +3191,21 @@ function validateOnboardingRedirectUri(
       limits: intervalLimits(runtime),
       presets: POLLING_PRESET_IDS.map((profile) => describePolling({ profile })),
       default: describePolling(settings.default),
-      vehicles: vehicles.map((vehicle) => {
+      vehicles: await Promise.all(vehicles.map(async (vehicle) => {
         const own = getVehicleChoice(settings, vehicle);
+        const dailyRequestLimit = deps.providers.get(vehicle.providerId)?.dailyRequestLimit;
         return {
           vehicleId: vehicle.id,
           displayName: vehicle.displayName,
           usesDefault: own === null,
           ...describePolling(own ?? settings.default, vehicle.providerId),
+          // The pace is fixed by the limit, whatever the owner chose
+          ...(dailyRequestLimit && {
+            dailyRequestLimit,
+            config: await resolvePollingConfig(resolvedDeps, vehicle),
+          }),
         };
-      }),
+      })),
     };
   }
 

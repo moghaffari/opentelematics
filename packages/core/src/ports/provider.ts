@@ -10,6 +10,7 @@ import type {
 
 export type AuthStrategy =
   | 'oauth2-pkce'
+  | 'oauth2-device-code'
   | 'api-key'
   | 'username-password-unofficial'
   | 'none';
@@ -61,6 +62,11 @@ export interface VehicleProvider {
   readonly official: boolean;
   readonly pricing?: PricingModel;
   readonly stream?: StreamingSupport;
+  /**
+   * Set when the maker allows only this many requests a day for the whole account. Checks are
+   * then spread evenly over the day instead of following the owner's polling settings.
+   */
+  readonly dailyRequestLimit?: number;
 
   capabilities(vehicle: VehicleRef): Capability[];
   listVehicles(): Promise<VehicleInfo[]>;

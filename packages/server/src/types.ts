@@ -86,6 +86,8 @@ export interface AuthVariables {
   patKind?: 'api' | 'ai';
 }
 
+export type AppEnv = { Variables: AuthVariables };
+
 export type TripCostBasis = 'preceding_charge' | 'weighted_average' | 'unpriced';
 
 export interface TaxReportBusinessTrip {

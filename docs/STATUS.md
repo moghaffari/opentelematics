@@ -45,6 +45,7 @@
 | **MCP WP1–WP6** | Read-only MCP server for AI assistants: AI tokens, unique car names, time zone, tools, `/api/mcp`, UI and docs | Platform / Frontend | **DONE** | PRs #10–#15 | `packages/mcp/`, `docs/MCP.md`, `docs/MCP_DESIGN.md` |
 | **Follow-ups** | Rebuilt drives with unknown duration (#16), sign-in and privacy hardening (#17) | Platform | **DONE** | PRs #16–#17 | `packages/core/src/engine/state-machine.ts`, `packages/server/src/app.ts` |
 | **Hardening 2026-12-22** | Outbound request guard on Node, one-hour live connections, safe MFA device replacement, PKCE for sign-in, tighter CSP, container and CI pinning, rebuilt charging sessions, review leftovers | Platform / Frontend | **DONE** | 469/469 tests passing | `apps/node/src/guarded-fetch.ts`, `apps/cloudflare/src/vehicle-do.ts`, migrations `0010`–`0011` |
+| **BMW step 1** | BMW CarData over REST: device-code sign-in, daily request budget, setup page | Platform / Frontend | **DONE, untested on a real car** | Automated tests with a simulated BMW | `packages/provider-bmw/`, `packages/server/src/bmw-loader.ts`, `docs/BMW.md` |
 
 ---
 

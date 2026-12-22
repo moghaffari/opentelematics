@@ -27,6 +27,7 @@ export {
   parseImportedDrives,
 } from './portability.js';
 export { isDisabledDemoUser } from './demo-user.js';
+export { loadBmwProviderFromStorage, syncBmwVehicles } from './bmw-loader.js';
 export { runScheduledDigest } from './digests.js';
 export { seedDemoData } from './demo-seed.js';
 export { computeTaxReport } from './tax-report.js';

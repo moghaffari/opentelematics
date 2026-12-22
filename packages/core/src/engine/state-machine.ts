@@ -57,6 +57,8 @@ interface UnobservedActivity {
   since: number;
   distanceKm: number;
   socGain: number;
+  /** A charge was running at the last check, and ended somewhere in this gap. */
+  wasCharging: boolean;
 }
 
 /**
@@ -387,7 +389,12 @@ export class VehicleStateMachine {
       this.machine.asleepSince = null;
     }
 
-    const unobserved = this.findUnobservedActivity(snapshot, nextState === 'driving');
+    const unobserved = this.findUnobservedActivity(
+      snapshot,
+      nextState === 'driving',
+      pollingConfig.sparse === true,
+    );
+    const leftCharger = unobserved !== null && unobserved.wasCharging && unobserved.distanceKm > 0;
 
     this.machine.onlineState = snapshot.onlineState;
     this.machine.lastSnapshot = snapshot;
@@ -397,8 +404,9 @@ export class VehicleStateMachine {
     if (nextState !== 'driving' && this.machine.activeDrive) {
       this.closeActiveDrive(timestamp, snapshot, drivesToSave, events);
     }
-    if (nextState !== 'charging' && this.machine.activeCharge) {
-      this.closeActiveCharge(timestamp, snapshot, chargesToSave, events);
+    if ((nextState !== 'charging' || leftCharger) && this.machine.activeCharge) {
+      // After a drive, this snapshot's battery level no longer belongs to the charge
+      this.closeActiveCharge(timestamp, leftCharger ? null : snapshot, chargesToSave, events);
     }
     if (unobserved && unobserved.distanceKm > 0) {
       // The car left its spot: end that parking session with the readings from before the gap
@@ -407,7 +415,12 @@ export class VehicleStateMachine {
         this.reconstructDrive(unobserved, snapshot, drivesToSave, events);
       }
     }
-    if (unobserved && unobserved.socGain >= MIN_RECONSTRUCT_SOC_GAIN && nextState !== 'charging') {
+    if (
+      unobserved &&
+      !unobserved.wasCharging &&
+      unobserved.socGain >= MIN_RECONSTRUCT_SOC_GAIN &&
+      nextState !== 'charging'
+    ) {
       this.reconstructCharge(unobserved, snapshot, chargesToSave, events);
     }
     if ((nextState === 'driving' || nextState === 'charging') && this.machine.activeParking) {
@@ -435,7 +448,7 @@ export class VehicleStateMachine {
       this.machine.parkedPollAttempt = 0;
 
       if (!this.machine.activeCharge) {
-        this.openCharge(snapshot, chargesToSave, events);
+        this.openCharge(snapshot, chargesToSave, events, pollingConfig.sparse === true, unobserved);
       } else {
         this.updateActiveCharge(snapshot, chargesToSave);
       }
@@ -488,9 +501,12 @@ export class VehicleStateMachine {
   private findUnobservedActivity(
     snapshot: CanonicalSnapshot,
     isDriving: boolean,
+    sparse: boolean,
   ): UnobservedActivity | null {
     const { lastSnapshot: before, activeDrive, activeCharge, state, lastUpdatedAt } = this.machine;
-    if (!before || activeDrive || activeCharge || snapshot.onlineState !== 'online') return null;
+    if (!before || activeDrive || snapshot.onlineState !== 'online') return null;
+    // With frequent checks a running charge leaves no time for anything else
+    if (activeCharge && !sparse) return null;
 
     // While asleep, every status check proves the car was still parked
     const since =
@@ -509,12 +525,13 @@ export class VehicleStateMachine {
         isDriving,
       ),
       socGain: (snapshot.battery?.soc ?? 0) - (before.battery?.soc ?? Number.POSITIVE_INFINITY),
+      wasCharging: activeCharge !== null,
     };
   }
 
   /** Records a whole drive that started and ended between two snapshots. */
   private reconstructDrive(
-    { before, since, distanceKm, socGain }: UnobservedActivity,
+    { before, since, distanceKm, socGain, wasCharging }: UnobservedActivity,
     snapshot: CanonicalSnapshot,
     drivesToSave: Drive[],
     events: DomainEvent[],
@@ -524,7 +541,7 @@ export class VehicleStateMachine {
     const capacityKwh = snapshot.battery?.capacityKwh ?? this.machine.nominalBatteryCapacityKwh;
     // A charge in the same gap hides how much the drive itself used
     const energyUsedKwh =
-      startSoc !== null && endSoc !== null && capacityKwh && socGain <= 0
+      startSoc !== null && endSoc !== null && capacityKwh && socGain <= 0 && !wasCharging
         ? Number((((startSoc - endSoc) / 100) * capacityKwh).toFixed(3))
         : null;
 
@@ -805,18 +822,24 @@ export class VehicleStateMachine {
     snapshot: CanonicalSnapshot,
     chargesToSave: ChargeSession[],
     events: DomainEvent[],
+    sparse: boolean,
+    unobserved: UnobservedActivity | null,
   ): void {
     const id = this.generateId();
+    // With checks far apart, count the charge from the last check that did not see it
+    const gap = sparse && !unobserved?.wasCharging ? unobserved : null;
+    const startSoc =
+      gap && gap.distanceKm === 0 ? gap.before.battery?.soc : snapshot.battery?.soc;
     const powerKw = Math.max(0, snapshot.charging?.powerKw ?? 0);
     const session: ChargeSession = {
       id,
       vehicleId: this.machine.vehicleId,
-      startedAt: snapshot.timestamp,
+      startedAt: gap?.since ?? snapshot.timestamp,
       endedAt: null,
       status: 'in_progress',
       latitude: snapshot.location?.latitude ?? null,
       longitude: snapshot.location?.longitude ?? null,
-      startSoc: snapshot.battery?.soc ?? null,
+      startSoc: startSoc ?? null,
       endSoc: snapshot.battery?.soc ?? null,
       energyAddedKwh: Math.max(0, snapshot.charging?.energyAddedKwh ?? 0),
       energyUsedKwh: null,
@@ -828,7 +851,8 @@ export class VehicleStateMachine {
       currency: null,
       tariffName: null,
       tag: 'untagged',
-      notes: null,
+      notes: sparse ? RECONSTRUCTED_CHARGE_NOTE : null,
+      reconstructed: sparse,
       invoiceNumber: null,
       receiptFilename: null,
       receiptMimeType: null,
@@ -838,8 +862,9 @@ export class VehicleStateMachine {
     };
 
     this.machine.activeCharge = session;
-    this.machine.chargePowerSum = powerKw > 0 ? powerKw : 0;
-    this.machine.chargePowerSamples = powerKw > 0 ? 1 : 0;
+    this.machine.chargePowerSum = 0;
+    this.machine.chargePowerSamples = 0;
+    this.applySnapshotToCharge(session, snapshot);
 
     chargesToSave.push({ ...session });
     events.push({
@@ -903,6 +928,11 @@ export class VehicleStateMachine {
 
     if (snapshot.charging?.energyAddedKwh !== undefined) {
       session.energyAddedKwh = Math.max(session.energyAddedKwh, snapshot.charging.energyAddedKwh);
+    } else if (session.startSoc != null && session.endSoc != null) {
+      // Some makers report no energy, so estimate it from the battery level
+      const capacityKwh = snapshot.battery?.capacityKwh ?? this.machine.nominalBatteryCapacityKwh;
+      const gainKwh = ((session.endSoc - session.startSoc) / 100) * (capacityKwh ?? 0);
+      session.energyAddedKwh = Math.max(session.energyAddedKwh, Number(gainKwh.toFixed(3)));
     }
 
     const powerKw = snapshot.charging?.powerKw ?? 0;

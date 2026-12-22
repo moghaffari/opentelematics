@@ -392,6 +392,11 @@ export interface PollingConfig {
   minPositionIntervalSec: number;
   /** Minimum distance (meters) between persisted GPS positions while driving. */
   minPositionDistanceM: number;
+  /**
+   * Checks are so far apart (a maker with a daily request limit) that a charge began and ended
+   * well away from the checks that saw it, so its times are only a window.
+   */
+  sparse?: boolean;
 }
 
 export interface BudgetConfig {
