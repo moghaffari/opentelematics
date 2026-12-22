@@ -920,6 +920,45 @@ export class SqliteStorageAdapter implements StorageAdapter {
     );
   }
 
+  async correctChargeSession(s: ChargeSession): Promise<void> {
+    await this.driver.execute(
+      `UPDATE charge_sessions SET
+        started_at = ?, ended_at = ?, status = ?, latitude = ?, longitude = ?, address = ?,
+        geofence_id = ?, start_soc = ?, end_soc = ?, energy_added_kwh = ?, energy_used_kwh = ?,
+        max_power_kw = ?, avg_power_kw = ?, charger_type = ?, duration_sec = ?,
+        cost = ?, currency = ?, tariff_name = ?, reconstructed = 0,
+        notes = CASE WHEN notes LIKE 'Reconstructed from battery readings:%' THEN NULL ELSE notes END,
+        updated_at = ?
+       WHERE id = ?`,
+      [
+        s.startedAt,
+        s.endedAt ?? null,
+        s.status,
+        s.latitude ?? null,
+        s.longitude ?? null,
+        s.address ?? null,
+        s.geofenceId ?? null,
+        s.startSoc ?? null,
+        s.endSoc ?? null,
+        s.energyAddedKwh,
+        s.energyUsedKwh ?? null,
+        s.maxPowerKw,
+        s.avgPowerKw ?? null,
+        s.chargerType,
+        s.durationSec,
+        s.cost ?? null,
+        s.currency ?? null,
+        s.tariffName ?? null,
+        s.updatedAt,
+        s.id,
+      ],
+    );
+  }
+
+  async deleteChargeSession(id: string): Promise<void> {
+    await this.driver.execute(`DELETE FROM charge_sessions WHERE id = ?`, [id]);
+  }
+
   async getChargeSession(id: string): Promise<ChargeSession | null> {
     const rows = await this.driver.query(`SELECT * FROM charge_sessions WHERE id = ? LIMIT 1`, [
       id,
@@ -1183,7 +1222,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
     const params: SqlValue[] = [];
     const tail = appendDateRange(clauses, params, 'created_at', normalized);
     const rows = await this.driver.query(
-      `SELECT * FROM audit_logs${buildWhere(clauses)} ORDER BY created_at DESC${tail}`,
+      `SELECT * FROM audit_logs${buildWhere(clauses)} ORDER BY created_at DESC, rowid DESC${tail}`,
       params,
     );
     return rows.map(mapAuditLogRow);

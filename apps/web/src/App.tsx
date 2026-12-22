@@ -21,6 +21,7 @@ import { AiSetupView } from './components/AiSetupView';
 import { Sidebar } from './components/Sidebar';
 import { TaxReportView } from './components/TaxReportView';
 import { TeslaOnboardingView } from './components/TeslaOnboardingView';
+import { BmwOnboardingView } from './components/BmwOnboardingView';
 import { VolvoOnboardingView } from './components/VolvoOnboardingView';
 import { YearReviewView } from './components/YearReviewView';
 import type {
@@ -401,6 +402,7 @@ export function App() {
             onVehiclesSynced={loadVehicles}
           />
         )}
+        {activeTab === 'bmw-onboarding' && <BmwOnboardingView onVehiclesSynced={loadVehicles} />}
         {activeTab === 'ai-setup' && <AiSetupView onOpenSettings={() => setActiveTab('settings')} />}
         {activeTab === 'settings' && (
           <SettingsView

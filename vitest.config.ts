@@ -16,6 +16,7 @@ export default defineConfig({
         __dirname,
         'packages/provider-volvo/src/index.ts',
       ),
+      '@opentelematics/provider-bmw': resolve(__dirname, 'packages/provider-bmw/src/index.ts'),
       '@opentelematics/provider-simulator': resolve(
         __dirname,
         'packages/provider-simulator/src/index.ts',

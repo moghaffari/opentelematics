@@ -78,6 +78,12 @@ export interface StorageAdapter {
 
   // Charge Sessions
   upsertChargeSession(session: ChargeSession): Promise<void>;
+  /**
+   * Replaces the measured values of a stored charge, including its start, with exact ones, so it
+   * is no longer marked as reconstructed. Leaves the owner's tag, receipt and own notes alone.
+   */
+  correctChargeSession(session: ChargeSession): Promise<void>;
+  deleteChargeSession(id: string): Promise<void>;
   getChargeSession(id: string): Promise<ChargeSession | null>;
   getChargeSessionById(id: string): Promise<ChargeSession | null>;
   getActiveChargeSession(vehicleId: string): Promise<ChargeSession | null>;

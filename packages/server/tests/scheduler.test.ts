@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { runScheduledDigest } from '../src/digests.js';
 import { EventHub } from '../src/events.js';
-import { ALERT_CONFIG_SETTING_KEY, pollVehicleIfDue } from '../src/poller.js';
+import { ALERT_CONFIG_SETTING_KEY, pollVehicleIfDue, pollVehicleOnce } from '../src/poller.js';
 import type { ServerDeps } from '../src/types.js';
 
 const MIN = 60_000;
@@ -30,7 +30,10 @@ afterEach(() => {
   while (closers.length) closers.pop()!();
 });
 
-async function setup(overrides: Partial<ServerDeps> = {}) {
+async function setup(
+  overrides: Partial<ServerDeps> = {},
+  { dailyRequestLimit }: { dailyRequestLimit?: number } = {},
+) {
   const driver = new NodeSqliteSqlDriver(':memory:');
   closers.push(() => driver.close());
   await runMigrations(driver);
@@ -45,6 +48,7 @@ async function setup(overrides: Partial<ServerDeps> = {}) {
 
   const provider = {
     id: 'fake',
+    dailyRequestLimit,
     name: 'Fake',
     listVehicles: async () => [],
     getOnlineState: async () => {
@@ -672,5 +676,57 @@ describe('configurable polling intervals', () => {
     );
     expect(slow.body.estimate).toMatchObject({ estimatedWakes: 0, estimatedCommands: 0 });
     expect((await t.call('GET', '/api/polling')).body.default.choice).toEqual({ profile: 'frugal' });
+  });
+});
+
+describe('a maker with a daily request limit', () => {
+  const DAY_MIN = 24 * 60;
+  const limited = () => setup({}, { dailyRequestLimit: 50 });
+
+  it('spreads the checks over the day and keeps some requests in reserve', async () => {
+    const t = await limited();
+    await t.run(DAY_MIN);
+    expect(t.dataCalls.length).toBeGreaterThanOrEqual(38);
+    expect(t.dataCalls.length).toBeLessThanOrEqual(40);
+    const gaps = t.dataCalls.slice(1).map((at, i) => (at - t.dataCalls[i]!) / MIN);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(35);
+  });
+
+  it('shares the limit between the cars on the account', async () => {
+    const t = await limited();
+    const car = (await t.storage.getVehicle('v1'))!;
+    await t.storage.upsertVehicle({ ...car, id: 'v2', externalId: 'ext-2', displayName: 'Second' });
+    await t.run(DAY_MIN);
+    expect(t.dataCalls.length).toBeLessThanOrEqual(20);
+  });
+
+  it('checks no faster while charging or after an error', async () => {
+    const t = await limited();
+    t.car.driving = true;
+    await t.run(180);
+    expect(t.dataCalls.length).toBeLessThanOrEqual(6);
+
+    const calls = t.statusCalls.length;
+    t.car.fail = true;
+    for (let i = 0; i < 180; i += 1) {
+      await t.tick().catch(() => null);
+      t.clock.now += MIN;
+    }
+    expect(t.statusCalls.length - calls).toBeLessThanOrEqual(6);
+  });
+
+  it('allows a few manual updates a day, and a refused one does not delay the next check', async () => {
+    const t = await limited();
+    await t.tick();
+    const update = async () =>
+      pollVehicleOnce(t.deps, (await t.storage.getVehicle('v1'))!, { source: 'manual' });
+    for (let i = 0; i < 5; i += 1) expect((await update()).polled).toBe(true);
+    t.clock.now += 30 * MIN;
+    const refused = await update();
+    expect(refused).toMatchObject({ polled: false, skipped: true });
+    expect(refused.reason).toContain('50');
+    expect(t.dataCalls).toHaveLength(6);
+    await t.run(8);
+    expect(t.dataCalls).toHaveLength(7);
   });
 });

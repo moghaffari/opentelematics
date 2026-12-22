@@ -72,7 +72,7 @@ export function DashboardView({
         <Car className="w-10 h-10 text-zinc-600 mx-auto" />
         <h2 className="text-lg font-semibold text-zinc-200">No Vehicle Selected</h2>
         <p className="text-sm text-zinc-400">
-          Connect a read-only vehicle provider in Tesla Setup or enable Simulator Demo Mode.
+          Connect a read-only vehicle provider on one of the Setup pages or enable Simulator Demo Mode.
         </p>
       </div>
     );
@@ -82,6 +82,12 @@ export function DashboardView({
   const badge = getStateBadgeStyle(vehicle.state);
   const soc = snap?.battery?.soc ?? null;
   const rangeKm = snap?.battery?.rangeKm ?? snap?.battery?.estRangeKm ?? null;
+  // Some makers leave values out; that must not read as "standing still" or "closed"
+  const reportsMotion = snap?.drive?.gear != null || snap?.drive?.speedKmh != null;
+  const isKnown = (parts?: Record<string, boolean | undefined>) =>
+    Object.values(parts ?? {}).some((v) => v != null);
+  const doorsKnown = isKnown(snap?.closures?.doorsOpen);
+  const windowsKnown = isKnown(snap?.closures?.windowsOpen);
   const odometerKm = snap?.drive?.odometerKm ?? vehicle.odometerKm ?? null;
 
   async function handleSleepSafeRefresh() {
@@ -285,6 +291,9 @@ export function DashboardView({
               <span className="inline-flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5 text-zinc-500" />
                 Freshness: {formatRelativeTime(snap?.timestamp ?? vehicle.lastSeenAt)}
+                {/* Some makers answer from their servers, where the car's data can be older */}
+                {typeof snap?.extensions?.reportedAt === 'number' &&
+                  ` (car last reported ${formatRelativeTime(snap.extensions.reportedAt)})`}
               </span>
             </div>
           </div>
@@ -522,11 +531,11 @@ export function DashboardView({
           <div className="grid grid-cols-2 gap-2 pt-1">
             <MetricPill
               label="Speed"
-              value={snap?.drive?.speedKmh != null ? `${formatNumber(snap.drive.speedKmh, 0)} km/h` : '0 km/h'}
+              value={snap?.drive?.speedKmh != null ? `${formatNumber(snap.drive.speedKmh, 0)} km/h` : reportsMotion ? '0 km/h' : '—'}
             />
             <MetricPill
               label="Power"
-              value={snap?.drive?.powerKw != null ? `${formatNumber(snap.drive.powerKw, 1)} kW` : '0.0 kW'}
+              value={snap?.drive?.powerKw != null ? `${formatNumber(snap.drive.powerKw, 1)} kW` : reportsMotion ? '0.0 kW' : '—'}
             />
           </div>
         </div>
@@ -636,7 +645,7 @@ export function DashboardView({
               <span>Security &amp; Closures (Read-Only)</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {hasCapability(vehicle, 'locks') && (
+              {(hasCapability(vehicle, 'locks') || snap?.closures?.locked != null) && (
                 <StatusBadge
                   icon={snap?.closures?.locked ? Lock : Unlock}
                   label="Locks"
@@ -656,11 +665,11 @@ export function DashboardView({
                 <StatusBadge
                   icon={DoorClosed}
                   label="Doors"
-                  value={anyDoorOpen ? 'Open' : 'All Closed'}
-                  good={!anyDoorOpen}
+                  value={!doorsKnown ? 'Unknown' : anyDoorOpen ? 'Open' : 'All Closed'}
+                  good={doorsKnown && !anyDoorOpen}
                 />
               )}
-              {hasCapability(vehicle, 'windows') && (
+              {(hasCapability(vehicle, 'windows') || windowsKnown) && (
                 <StatusBadge
                   icon={Activity}
                   label="Windows"
@@ -668,7 +677,7 @@ export function DashboardView({
                   good={!anyWindowOpen}
                 />
               )}
-              {hasCapability(vehicle, 'trunk') && (
+              {(hasCapability(vehicle, 'trunk') || snap?.closures?.trunkOpen != null) && (
                 <StatusBadge
                   icon={DoorClosed}
                   label="Trunk"
@@ -676,7 +685,7 @@ export function DashboardView({
                   good={!snap?.closures?.trunkOpen}
                 />
               )}
-              {hasCapability(vehicle, 'frunk') && (
+              {(hasCapability(vehicle, 'frunk') || snap?.closures?.frunkOpen != null) && (
                 <StatusBadge
                   icon={DoorClosed}
                   label="Frunk"

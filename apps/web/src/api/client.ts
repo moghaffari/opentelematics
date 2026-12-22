@@ -44,6 +44,9 @@ import type {
   TouSlot,
   Vehicle,
   VehicleHealthReport,
+  BmwOnboardingStatus,
+  BmwSignIn,
+  BmwSignInProgress,
   VolvoOAuthCompleteResponse,
   VolvoOnboardingStatus,
   VolvoSyncResponse,
@@ -379,6 +382,20 @@ export const api = {
 
   syncVolvoVehicles: () =>
     request<VolvoSyncResponse>('/api/onboarding/volvo/sync', {
+      method: 'POST',
+    }),
+
+  // Read-only BMW CarData setup
+  getBmwOnboardingStatus: () => request<BmwOnboardingStatus>('/api/onboarding/bmw/status'),
+
+  startBmwSignIn: (clientId: string) =>
+    request<BmwSignIn>('/api/onboarding/bmw/device/start', { method: 'POST', body: { clientId } }),
+
+  pollBmwSignIn: () =>
+    request<BmwSignInProgress>('/api/onboarding/bmw/device/poll', { method: 'POST' }),
+
+  syncBmwVehicles: () =>
+    request<{ ok: boolean; vehiclesSynced: number }>('/api/onboarding/bmw/sync', {
       method: 'POST',
     }),
 

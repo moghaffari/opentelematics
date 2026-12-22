@@ -4,12 +4,9 @@ import {
   DEFAULT_BUDGET_CONFIG,
   DEFAULT_TESLA_PRICING,
   VehicleStateMachine,
-  calculateChargeCost,
   evaluateAutoTagRules,
   evaluateBudgetAlert,
   evaluateSnapshotAlerts,
-  findMatchingGeofence,
-  findMatchingTariff,
   getBillingPeriod,
   type AlertConfig,
   type BudgetConfig,
@@ -20,6 +17,8 @@ import {
   type Vehicle,
   type VehicleOnlineState,
 } from '@opentelematics/core';
+import { priceCharge } from './charge-cost.js';
+import { importChargeHistoryIfDue } from './charge-history.js';
 import { deliverNotification, notifyVehicleAlerts } from './notifications.js';
 import {
   ERROR_RETRY_MS,
@@ -33,6 +32,9 @@ import type { ServerDeps } from './types.js';
 export const BUDGET_CONFIG_SETTING_KEY = 'cost_governor.budget_config';
 export const ALERT_CONFIG_SETTING_KEY = 'alerts.config';
 export const PRIVACY_CONFIG_SETTING_KEY = 'privacy.config';
+
+/** Manual updates a day when the maker limits requests; more would starve the regular checks. */
+const MAX_LIMITED_MANUAL_POLLS = 5;
 
 export const DEFAULT_PRIVACY_CONFIG: PrivacyConfig = {
   pauseLocationLogging: false,
@@ -159,6 +161,26 @@ export async function pollVehicleOnce(
   options?: PollOptions,
 ): Promise<PollVehicleResult> {
   const now = deps.now ? deps.now() : Date.now();
+  const dailyLimit = deps.providers.get(vehicle.providerId)?.dailyRequestLimit;
+  if (dailyLimit && options?.source === 'manual') {
+    const slot = await deps.storage.consumeRateLimit(
+      `manual_poll:${vehicle.providerId}`,
+      MAX_LIMITED_MANUAL_POLLS,
+      24 * 60 * 60_000,
+      now,
+    );
+    // Returned before the schedule is touched, so a refusal cannot delay the next check
+    if (!slot.allowed) {
+      return {
+        polled: false,
+        skipped: true,
+        reason: `The maker allows only ${dailyLimit} requests a day, so manual updates are limited to ${MAX_LIMITED_MANUAL_POLLS} a day. The car keeps updating on its own.`,
+        onlineState: vehicle.onlineState,
+        vehicle,
+        nextPollDelaySec: null,
+      };
+    }
+  }
   const { machine, result } = await executePoll(deps, vehicle, now, options);
 
   const config = await resolvePollingConfig(deps, result.vehicle);
@@ -205,15 +227,24 @@ export async function pollVehicleIfDue(
 
   const statusOnly = schedule?.quietUntil != null && now < schedule.quietUntil;
   try {
-    return await pollVehicleOnce(deps, vehicle, { source: 'poll', statusOnly });
+    const result = await pollVehicleOnce(deps, vehicle, { source: 'poll', statusOnly });
+    if (result.polled) {
+      const { pauseLocationLogging } = await loadPrivacyConfig(deps);
+      await importChargeHistoryIfDue(deps, result.vehicle, !pauseLocationLogging);
+    }
+    return result;
   } catch (err) {
+    // Retrying every minute would use up a daily request limit
+    const retryMs = deps.providers.get(vehicle.providerId)?.dailyRequestLimit
+      ? (await resolvePollingConfig(deps, vehicle)).parkedCheckIntervalSec * 1000
+      : ERROR_RETRY_MS;
     await savePollSchedule(
       deps,
       vehicle.id,
       {
         quietUntil: schedule?.quietUntil ?? null,
         parkedPollAttempt: schedule?.parkedPollAttempt ?? 0,
-        nextCheckAt: now + withTickTolerance(ERROR_RETRY_MS),
+        nextCheckAt: now + withTickTolerance(retryMs),
       },
       now,
     );
@@ -465,34 +496,7 @@ export async function persistTransition(
   for (const charge of transition.chargesToSave) {
     let enriched = charge;
     if (charge.status === 'completed' && charge.cost == null && charge.energyAddedKwh > 0) {
-      let geofenceId = charge.geofenceId ?? null;
-      let address = charge.address ?? null;
-      if (geofenceId === null && charge.latitude != null && charge.longitude != null) {
-        const matchedGeofence = findMatchingGeofence(charge.latitude, charge.longitude, geofences);
-        if (matchedGeofence) {
-          geofenceId = matchedGeofence.id;
-          if (!address) {
-            address = matchedGeofence.name;
-          }
-        }
-      }
-      const matchedTariff = findMatchingTariff(geofenceId, tariffs);
-      if (matchedTariff) {
-        const calc = calculateChargeCost(charge.energyAddedKwh, matchedTariff, {
-          startedAt: charge.startedAt,
-          endedAt: charge.endedAt ?? undefined,
-        });
-        enriched = {
-          ...charge,
-          geofenceId,
-          address,
-          cost: calc.cost,
-          currency: calc.currency,
-          tariffName: calc.tariffName,
-        };
-      } else if (geofenceId !== charge.geofenceId || address !== charge.address) {
-        enriched = { ...charge, geofenceId, address };
-      }
+      enriched = priceCharge(charge, geofences, tariffs);
     }
     await deps.storage.upsertChargeSession(enriched);
   }

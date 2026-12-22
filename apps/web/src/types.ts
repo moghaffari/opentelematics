@@ -412,7 +412,13 @@ export interface PollingOverview {
   presets: PollingDetails[];
   default: PollingDetails;
   vehicles: Array<
-    PollingDetails & { vehicleId: string; displayName: string; usesDefault: boolean }
+    PollingDetails & {
+      vehicleId: string;
+      displayName: string;
+      usesDefault: boolean;
+      /** Set when the maker limits requests, which fixes the pace. */
+      dailyRequestLimit?: number;
+    }
   >;
 }
 
@@ -490,6 +496,27 @@ export interface VolvoSyncResponse {
   vehiclesSynced: number;
   vehicles: Vehicle[];
 }
+
+export interface BmwOnboardingStatus {
+  readOnly: boolean;
+  connected: boolean;
+  /** BMW no longer accepts the stored sign-in. */
+  signInExpired: boolean;
+  signInBefore: number | null;
+  dailyRequestLimit: number;
+  scopes: string[];
+}
+
+export interface BmwSignIn {
+  userCode: string;
+  verificationUrl: string;
+  intervalSec: number;
+  expiresAt: number;
+}
+
+export type BmwSignInProgress =
+  | { status: 'pending'; intervalSec: number }
+  | { status: 'connected'; vehiclesSynced: number; syncWarning?: string };
 
 export interface TeslaOAuthCallbackParams {
   code?: string;
@@ -927,5 +954,6 @@ export type NavTab =
   | 'budget'
   | 'onboarding'
   | 'volvo-onboarding'
+  | 'bmw-onboarding'
   | 'ai-setup'
   | 'settings';

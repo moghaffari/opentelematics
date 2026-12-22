@@ -21,6 +21,9 @@ export interface PollingSettings {
 
 type ConfigDeps = Pick<ServerDeps, 'storage' | 'runtime'>;
 
+/** Requests a day kept free for connecting, syncing and manual updates. */
+export const RESERVED_DAILY_REQUESTS = 10;
+
 /** Cloudflare cron cannot fire more than once a minute. */
 export function minIntervalSec(runtime: ServerDeps['runtime']): number {
   return runtime === 'cloudflare' ? 60 : 10;
@@ -118,10 +121,38 @@ export function buildPollingConfig(
   };
 }
 
-export async function resolvePollingConfig(
+/**
+ * For a maker with a daily request limit: the same slow pace in every state, shared between the
+ * cars on the account. Its servers answer for the car, so there is no sleep to protect.
+ */
+async function buildLimitedConfig(
   deps: ConfigDeps,
   vehicle: Vehicle,
+  dailyRequestLimit: number,
 ): Promise<PollingConfig> {
+  const cars = (await deps.storage.listVehicles()).filter(
+    (v) => v.providerId === vehicle.providerId && v.pollingEnabled,
+  ).length;
+  const checksPerDay = Math.max(1, dailyRequestLimit - RESERVED_DAILY_REQUESTS);
+  // The tick tolerance starts checks a little early, so allow for it here
+  const intervalSec = Math.ceil((86_400 * Math.max(1, cars)) / checksPerDay) + 10;
+  return {
+    ...POLLING_PRESETS.frugal,
+    drivingIntervalSec: intervalSec,
+    chargingIntervalSec: intervalSec,
+    parkedBackoffSec: [],
+    parkedCheckIntervalSec: intervalSec,
+    asleepCheckIntervalSec: intervalSec,
+    sparse: true,
+  };
+}
+
+export async function resolvePollingConfig(
+  deps: ConfigDeps & Pick<ServerDeps, 'providers'>,
+  vehicle: Vehicle,
+): Promise<PollingConfig> {
+  const limit = deps.providers.get(vehicle.providerId)?.dailyRequestLimit;
+  if (limit) return buildLimitedConfig(deps, vehicle, limit);
   const settings = await loadPollingSettings(deps);
   return buildPollingConfig(getVehicleChoice(settings, vehicle) ?? settings.default, deps.runtime);
 }

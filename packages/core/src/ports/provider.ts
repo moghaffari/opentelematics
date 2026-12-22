@@ -10,6 +10,7 @@ import type {
 
 export type AuthStrategy =
   | 'oauth2-pkce'
+  | 'oauth2-device-code'
   | 'api-key'
   | 'username-password-unofficial'
   | 'none';
@@ -48,6 +49,24 @@ export interface SnapshotOptions {
   endpoints?: string[];
 }
 
+/** One finished charge from the maker's own records. */
+export interface ChargeRecord {
+  /** Often the time of plugging in and unplugging, so longer than the charging itself. */
+  startedAt: number;
+  endedAt: number;
+  /** Time spent charging. */
+  chargingSec: number;
+  startSoc: number | null;
+  endSoc: number | null;
+  /** Energy drawn from the grid, which includes charging losses. */
+  gridEnergyKwh: number | null;
+  /** Stretches of steady power, in order; empty when unknown. */
+  blocks: Array<{ startedAt: number; endedAt: number; powerKw: number }>;
+  latitude: number | null;
+  longitude: number | null;
+  address: string | null;
+}
+
 /**
  * Multi-brand vehicle provider contract.
  * Adding a new OEM or aggregator only requires implementing this interface
@@ -61,12 +80,23 @@ export interface VehicleProvider {
   readonly official: boolean;
   readonly pricing?: PricingModel;
   readonly stream?: StreamingSupport;
+  /**
+   * Set when the maker allows only this many requests a day for the whole account. Checks are
+   * then spread evenly over the day instead of following the owner's polling settings.
+   */
+  readonly dailyRequestLimit?: number;
 
   capabilities(vehicle: VehicleRef): Capability[];
   listVehicles(): Promise<VehicleInfo[]>;
   /** Must NOT wake a sleeping vehicle. */
   getOnlineState(vehicle: VehicleRef): Promise<VehicleOnlineState>;
   getSnapshot(vehicle: VehicleRef, opts?: SnapshotOptions): Promise<CanonicalSnapshot>;
+  /** Finished charges that started in the period; the app reads it about once a day. */
+  getChargeHistory?(
+    vehicle: VehicleRef,
+    period: { from: number; to: number },
+    opts?: Pick<SnapshotOptions, 'includeLocation'>,
+  ): Promise<ChargeRecord[]>;
   wake?(vehicle: VehicleRef): Promise<void>;
   execute?(vehicle: VehicleRef, command: CanonicalCommand): Promise<CommandResult>;
 }
