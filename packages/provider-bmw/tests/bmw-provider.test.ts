@@ -1,3 +1,4 @@
+import { ChargeHistoryLimitError } from '@opentelematics/core';
 import { describe, expect, it } from 'vitest';
 import { runProviderConformanceSuite } from '@opentelematics/provider-conformance';
 import {
@@ -455,6 +456,13 @@ describe('charging history', () => {
   it('does not pass off an endless list as complete', async () => {
     const { fetchImpl, calls } = mockFetch(() => json({ data: [raw], next_token: 'again' }));
     await expect(provider(fetchImpl).getChargeHistory(REF, period)).rejects.toThrow('more charging history');
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(6);
+  });
+
+  it('tells a start date BMW refuses from other invalid requests', async () => {
+    const { fetchImpl } = mockFetch(() => json({ exveErrorId: 'CU-401', exveErrorMsg: 'Parameter invalid' }, 400));
+    const from = (days: number) => ({ from: NOW - days * 24 * 60 * 60_000, to: NOW });
+    await expect(provider(fetchImpl).getChargeHistory(REF, from(45))).rejects.toThrow(ChargeHistoryLimitError);
+    await expect(provider(fetchImpl).getChargeHistory(REF, from(7))).rejects.toThrow('CU-401');
   });
 });

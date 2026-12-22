@@ -46,7 +46,7 @@
 | **Follow-ups** | Rebuilt drives with unknown duration (#16), sign-in and privacy hardening (#17) | Platform | **DONE** | PRs #16–#17 | `packages/core/src/engine/state-machine.ts`, `packages/server/src/app.ts` |
 | **Hardening 2026-12-22** | Outbound request guard on Node, one-hour live connections, safe MFA device replacement, PKCE for sign-in, tighter CSP, container and CI pinning, rebuilt charging sessions, review leftovers | Platform / Frontend | **DONE** | 469/469 tests passing | `apps/node/src/guarded-fetch.ts`, `apps/cloudflare/src/vehicle-do.ts`, migrations `0010`–`0011` |
 | **BMW step 1** | BMW CarData over REST: device-code sign-in, daily request budget, setup page | Platform / Frontend | **DONE** | Automated tests with a simulated BMW; live values seen on a real 530e | `packages/provider-bmw/`, `packages/server/src/bmw-loader.ts`, `docs/BMW.md` |
-| **BMW step 2** | BMW charging history: exact sessions once a day, 12 months of past charges, cost from grid energy, progress and import button on BMW Setup | Platform | **DONE, not confirmed on a real car** | Automated tests with a simulated BMW | `packages/server/src/charge-history.ts`, `packages/server/src/charge-cost.ts` |
+| **BMW step 2** | BMW charging history: exact sessions once a day, about 60 days of past charges (BMW's limit), cost from grid energy, progress and import button on BMW Setup | Platform | **DONE, not confirmed on a real car** | Automated tests with a simulated BMW | `packages/server/src/charge-history.ts`, `packages/server/src/charge-cost.ts` |
 
 ---
 

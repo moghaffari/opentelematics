@@ -12,6 +12,7 @@ import {
   createBmwAccessTokenResolver,
   loadBmwCredential,
   loadBmwProviderFromStorage,
+  storeBmwSignIn,
 } from '../src/bmw-loader.js';
 import { getChargeImportProgress, importChargeHistory } from '../src/charge-history.js';
 import { pollVehicleIfDue } from '../src/poller.js';
@@ -43,6 +44,9 @@ function fakeBmw() {
     history: [] as Array<Record<string, unknown>>,
     historyCalls: [] as URL[],
     historyError: false,
+    /** BMW refuses a start date before this. */
+    historyMaxDays: 60,
+    now: () => START,
     fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('/oauth/device/code')) {
@@ -80,6 +84,9 @@ function fakeBmw() {
         bmw.historyCalls.push(query);
         if (bmw.historyError) return json({ exveErrorId: 'CU-500' }, 500);
         const [from, to] = ['from', 'to'].map((k) => Date.parse(query.searchParams.get(k)!) / 1000) as [number, number];
+        if (from * 1000 < bmw.now() - bmw.historyMaxDays * DAY) {
+          return json({ exveErrorId: 'CU-401', exveErrorMsg: 'Parameter invalid' }, 400);
+        }
         return json({
           data: bmw.history.filter((s) => Number(s.startTime) >= from && Number(s.startTime) < to),
         });
@@ -106,6 +113,7 @@ async function setup(options: { demoMode?: boolean } = {}) {
   const storage = new SqliteStorageAdapter(driver);
   const clock = { now: START };
   const bmw = fakeBmw();
+  bmw.now = () => clock.now;
   const deps: ServerDeps = {
     storage,
     providers: new ProviderRegistry(),
@@ -359,16 +367,61 @@ describe('importing BMW charging history', () => {
     expect(await t.charges()).toHaveLength(1);
   });
 
-  it('reads back 12 months in small steps, then once a day', async () => {
+  it('reads back as far as BMW allows, then once a day', async () => {
     const t = await connected();
-    const old = START - 350 * DAY;
-    t.bmw.history = [session(old, old + HOUR), session(START - 400 * DAY, START - 400 * DAY + HOUR)];
-    await t.run(5 * 24 * 60);
+    const old = START - 55 * DAY;
+    t.bmw.history = [session(old, old + HOUR), session(START - 70 * DAY, START - 70 * DAY + HOUR)];
+    await t.run(24 * 60);
     expect((await t.charges()).map((c) => c.startedAt)).toEqual([old]);
+    const progress = await getChargeImportProgress(t.deps, (await t.storage.getVehicle(ID))!);
+    expect(progress).toMatchObject({ complete: true, lastError: null });
+    expect(START - progress.importedBackTo!).toBeGreaterThan(57 * DAY);
     const calls = t.bmw.historyCalls.length;
     await t.run(4 * 24 * 60);
     expect(t.bmw.historyCalls.length - calls).toBeLessThanOrEqual(5);
     expect(t.bmw.historyCalls.length - calls).toBeGreaterThanOrEqual(3);
+  });
+
+  it('stops looking further back when BMW keeps less than expected', async () => {
+    const t = await connected();
+    t.bmw.historyMaxDays = 31;
+    t.bmw.history = [session(START - 5 * DAY, START - 5 * DAY + HOUR)];
+    await t.run(24 * 60);
+    const progress = await getChargeImportProgress(t.deps, (await t.storage.getVehicle(ID))!);
+    expect(progress).toMatchObject({ complete: true, lastError: null });
+    expect(START - progress.importedBackTo!).toBeLessThan(31 * DAY);
+    expect(await t.charges()).toHaveLength(1);
+  });
+
+  it('continues an import that stopped at the refused start date', async () => {
+    const t = await connected();
+    const old = START - 45 * DAY;
+    t.bmw.history = [session(old, old + HOUR)];
+    // As saved by the version that always asked for 30 more days
+    await t.storage.setSetting(`charge_history.${ID}`, JSON.stringify({
+      recentAt: START, pastFrom: START - 30 * DAY, pastUntil: START - 365 * DAY, lastError: 'Parameter invalid',
+    }), START);
+    expect((await t.bmwCall('import-charges')).body).toMatchObject({ found: 1, stored: 1 });
+    expect((await t.status()).chargeImports[0]).toMatchObject({ complete: true, lastError: null });
+  });
+
+  it('catches up after a long break', async () => {
+    const t = await connected();
+    await t.run(24 * 60);
+    t.clock.now += 80 * DAY;
+    const car = (await t.storage.getVehicle(ID))!;
+    const during = t.clock.now - 50 * DAY;
+    t.bmw.history = [session(during, during + HOUR)];
+    // BMW ends the sign-in during such a break
+    await storeBmwSignIn(t.storage, KEY, CLIENT_ID, {
+      access_token: 'access-0', refresh_token: 'refresh-0', expires_in: 3600,
+    } as any, t.clock.now);
+    for (let i = 0; i < 3; i += 1) {
+      const result = await importChargeHistory(t.deps, car, { includeLocation: true, onRequest: true });
+      expect(result.status).toBe('done');
+      t.clock.now += 2 * MIN;
+    }
+    expect(await t.charges()).toHaveLength(1);
   });
 
   it('works through a busy month without losing charges', async () => {

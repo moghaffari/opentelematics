@@ -35,8 +35,8 @@ function importProgress(car: BmwChargeImport): string {
     return 'Past charges have not been imported yet. This starts with the next automatic update.';
   }
   return car.complete
-    ? 'The past 12 months are imported. New charges follow once a day.'
-    : `Imported back to ${formatDateShort(car.importedBackTo)}. Older charges follow over the next days.`;
+    ? `Imported back to ${formatDateShort(car.importedBackTo)}, as far as BMW allows. New charges follow once a day.`
+    : `Imported back to ${formatDateShort(car.importedBackTo)}. Older charges follow with the next updates.`;
 }
 
 const carCount = (n: number) => `${n} ${n === 1 ? 'car' : 'cars'}`;
@@ -182,7 +182,7 @@ export function BmwOnboardingView({ onVehiclesSynced }: { onVehiclesSynced: () =
           </li>
           <li>
             Charges are approximate at first. BMW’s own records replace them within about a day, and
-            charges from the past 12 months are added over the first days.
+            charges from about the last 60 days are added on the first day. BMW gives no older ones.
           </li>
           <li>You must be the car’s main user, with an active ConnectedDrive contract.</li>
         </ul>

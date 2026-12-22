@@ -1,4 +1,5 @@
 import {
+  ChargeHistoryLimitError,
   redactVins,
   type ChargeRecord,
   type ChargeSession,
@@ -10,7 +11,7 @@ import { priceCharge } from './charge-cost.js';
 import type { ServerDeps } from './types.js';
 
 const DAY_MS = 24 * 60 * 60_000;
-/** How far back a newly connected car's charges are read. */
+/** How far back a newly connected car's charges are read, unless the maker allows less. */
 const HISTORY_MS = 365 * DAY_MS;
 /** Past charges are read in periods of this length, newest first. */
 const PERIOD_MS = 30 * DAY_MS;
@@ -210,8 +211,8 @@ export type ChargeImportResult =
   | { status: 'failed'; message: string };
 
 /**
- * Reads the next part of the maker's own charging records: new ones once a day, and those of the
- * past year in steps after connecting. With `onRequest`, new ones are read even before a day is over.
+ * Reads the next part of the maker's own charging records: new ones once a day, and past ones in
+ * steps after connecting. With `onRequest`, new ones are read even before a day is over.
  * Never throws, because the car's regular updates must go on without it.
  */
 export async function importChargeHistory(
@@ -225,6 +226,21 @@ export async function importChargeHistory(
   let state: ImportState | null = null;
   try {
     state = await loadState(deps, vehicle.id, now);
+    // After a long break there is too much for one request, so it is read in steps as well
+    if (now - state.recentAt + OVERLAP_MS > PERIOD_MS) {
+      if (state.pastFrom === null) state.pastUntil = state.recentAt - OVERLAP_MS;
+      state.pastFrom = now;
+      state.recentAt = now;
+    }
+    const oldest = Math.max(
+      state.pastUntil,
+      now - (provider.chargeHistoryMaxAgeMs ?? HISTORY_MS),
+    );
+    if (state.pastFrom !== null && state.pastFrom <= oldest) {
+      state.pastUntil = state.pastFrom;
+      state.pastFrom = null;
+      await deps.storage.setSetting(stateKey(vehicle.id), JSON.stringify(state), now);
+    }
     const recentDue = now - state.recentAt >= DAY_MS || (onRequest && state.pastFrom === null);
     if (!recentDue && state.pastFrom === null) return { status: 'nothing_due' };
 
@@ -246,8 +262,23 @@ export async function importChargeHistory(
 
     const period = recentDue
       ? { from: state.recentAt - OVERLAP_MS, to: now }
-      : { from: Math.max(state.pastUntil, state.pastFrom! - PERIOD_MS), to: state.pastFrom! };
-    const records = await provider.getChargeHistory(vehicle, period, { includeLocation });
+      : { from: Math.max(oldest, state.pastFrom! - PERIOD_MS), to: state.pastFrom! };
+    let records: ChargeRecord[];
+    try {
+      records = await provider.getChargeHistory(vehicle, period, { includeLocation });
+    } catch (err) {
+      if (recentDue || !(err instanceof ChargeHistoryLimitError)) throw err;
+      // Everything the maker still has was read before
+      Object.assign(state, {
+        pastUntil: state.pastFrom,
+        pastFrom: null,
+        lastRunAt: now,
+        lastFound: 0,
+        lastError: null,
+      });
+      await deps.storage.setSetting(stateKey(vehicle.id), JSON.stringify(state), now);
+      return { status: 'done', found: 0, stored: 0 };
+    }
     const { stoppedAt, stored } = await storeRecords(deps, vehicle, records, period, now);
 
     if (recentDue) {
@@ -255,7 +286,9 @@ export async function importChargeHistory(
     } else {
       // One second later, so the record that did not fit is read again
       const reached = stoppedAt === null ? period.from : stoppedAt + 1000;
-      state.pastFrom = reached > state.pastUntil ? reached : null;
+      const complete = reached <= oldest;
+      state.pastFrom = complete ? null : reached;
+      if (complete) state.pastUntil = reached;
     }
     Object.assign(state, { lastRunAt: now, lastFound: records.length, lastError: null });
     await deps.storage.setSetting(stateKey(vehicle.id), JSON.stringify(state), now);
@@ -285,7 +318,7 @@ export interface ChargeImportProgress {
   name: string;
   /** Charges after this have been read; `null` before the first import. */
   importedBackTo: number | null;
-  /** The whole past year has been read. */
+  /** Everything the maker still had when the car was connected has been read. */
   complete: boolean;
   lastRunAt: number | null;
   /** How many charges the maker returned in the last import that worked. */

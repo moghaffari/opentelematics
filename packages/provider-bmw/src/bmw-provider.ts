@@ -1,14 +1,15 @@
-import type {
-  AuthStrategy,
-  CanonicalSnapshot,
-  Capability,
-  ChargeRecord,
-  PricingModel,
-  SnapshotOptions,
-  VehicleInfo,
-  VehicleOnlineState,
-  VehicleProvider,
-  VehicleRef,
+import {
+  ChargeHistoryLimitError,
+  type AuthStrategy,
+  type CanonicalSnapshot,
+  type Capability,
+  type ChargeRecord,
+  type PricingModel,
+  type SnapshotOptions,
+  type VehicleInfo,
+  type VehicleOnlineState,
+  type VehicleProvider,
+  type VehicleRef,
 } from '@opentelematics/core';
 import {
   BMW_DESCRIPTORS,
@@ -27,7 +28,12 @@ export const BMW_API_BASE_URL = 'https://api-cardata.bmwgroup.com';
 /** The number goes up when the requested fields change, so existing installs get a new one. */
 const CONTAINER_NAME = 'OpenTelematics v1';
 /** Every page uses one of the day's requests. */
-const MAX_HISTORY_PAGES = 3;
+const MAX_HISTORY_PAGES = 6;
+const DAY_MS = 24 * 60 * 60_000;
+/** BMW refuses a start date older than about 60 days. One day less, so a slow request still fits. */
+const HISTORY_MAX_AGE_MS = 59 * DAY_MS;
+/** A start date this recent has always been accepted, so a refusal then has another cause. */
+const HISTORY_SAFE_AGE_MS = 31 * DAY_MS;
 const TIMEOUT_MS = 15_000;
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 
@@ -126,6 +132,7 @@ export class BmwCarDataProvider implements VehicleProvider {
   readonly official = true;
   readonly pricing: PricingModel = BMW_PRICING;
   readonly dailyRequestLimit = BMW_DAILY_REQUEST_LIMIT;
+  readonly chargeHistoryMaxAgeMs = HISTORY_MAX_AGE_MS;
 
   constructor(private readonly options: BmwCarDataProviderOptions) {}
 
@@ -193,7 +200,14 @@ export class BmwCarDataProvider implements VehicleProvider {
       const res = await requestBmw<{ data?: BmwChargingSession[]; next_token?: string }>(
         this.options,
         `/customers/vehicles/${vin}/chargingHistory?${query}`,
-      );
+      ).catch((err: unknown) => {
+        // BMW only says "Parameter invalid", so the age of the start date has to tell why
+        const age = (this.options.now?.() ?? Date.now()) - period.from;
+        if (err instanceof BmwApiError && err.code === 'CU-401' && page === 0 && age > HISTORY_SAFE_AGE_MS) {
+          throw new ChargeHistoryLimitError();
+        }
+        throw err;
+      });
       for (const session of res.data ?? []) {
         const record = mapBmwChargingSession(session, opts?.includeLocation !== false);
         if (record) records.push(record);
