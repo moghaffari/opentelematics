@@ -63,6 +63,7 @@ export function DashboardView({
   const [editName, setEditName] = useState('');
   const [editModel, setEditModel] = useState('');
   const [editColor, setEditColor] = useState('');
+  const [editCapacity, setEditCapacity] = useState('');
   const [savingCustom, setSavingCustom] = useState(false);
   const [customError, setCustomError] = useState<string | null>(null);
 
@@ -140,6 +141,7 @@ export function DashboardView({
     setEditName(vehicle.displayName);
     setEditModel(vehicle.model ?? '');
     setEditColor(vehicle.color ?? 'Stealth Grey');
+    setEditCapacity(vehicle.nominalBatteryCapacityKwh?.toString() ?? '');
     setCustomError(null);
     setCustomizing(true);
   }
@@ -159,6 +161,9 @@ export function DashboardView({
         displayName: trimmedName,
         model: editModel.trim() || null,
         color: editColor.trim() || null,
+        ...(!capacityReported && {
+          nominalBatteryCapacityKwh: editCapacity.trim() ? Number(editCapacity) : null,
+        }),
       });
       await (onVehicleUpdated ?? onRefreshVehicles)();
       setCustomizing(false);
@@ -169,6 +174,10 @@ export function DashboardView({
       setSavingCustom(false);
     }
   }
+
+  // Some makers report the capacity, and their value always wins
+  const capacityReported =
+    typeof (vehicle.extensions?.batteryCapacityKwh ?? snap?.battery?.capacityKwh) === 'number';
 
   const stateMarkerColor =
     vehicle.state === 'driving'
@@ -265,7 +274,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={openCustomizeModal}
-                title="Customize vehicle name, model silhouette & paint color"
+                title="Customize vehicle name, model silhouette, paint color & battery capacity"
                 className="p-1.5 rounded-lg text-zinc-400 hover:text-emerald-300 hover:bg-zinc-800 border border-transparent hover:border-zinc-700 transition cursor-pointer"
                 aria-label="Customize vehicle"
               >
@@ -319,7 +328,7 @@ export function DashboardView({
               <div>
                 <h2 className="text-base font-bold text-zinc-100">Customize Vehicle</h2>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Personalize display name, model silhouette, and paint color.
+                  Change the name, model silhouette, paint color, and battery capacity.
                 </p>
               </div>
               <button
@@ -430,6 +439,32 @@ export function DashboardView({
                     <span>Custom</span>
                   </label>
                 </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="battery-capacity"
+                  className="block text-xs font-medium text-zinc-300 mb-1"
+                >
+                  Battery Capacity (kWh)
+                </label>
+                <input
+                  id="battery-capacity"
+                  type="number"
+                  min={1}
+                  max={300}
+                  step="any"
+                  disabled={capacityReported}
+                  value={editCapacity}
+                  onChange={(e) => setEditCapacity(e.target.value)}
+                  placeholder="e.g., 75"
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 disabled:opacity-60 focus:outline-none focus:border-emerald-500"
+                />
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  {capacityReported
+                    ? 'Reported by the car.'
+                    : 'Usable capacity. Used to estimate the energy and efficiency of your drives, including past ones.'}
+                </p>
               </div>
 
               {customError && (

@@ -2561,6 +2561,7 @@ function validateOnboardingRedirectUri(
       displayName?: unknown;
       model?: unknown;
       color?: unknown;
+      nominalBatteryCapacityKwh?: unknown;
     } | null;
 
     if (!body || typeof body !== 'object') {
@@ -2600,6 +2601,31 @@ function validateOnboardingRedirectUri(
       }
     }
 
+    const currentCapacity = existing.nominalBatteryCapacityKwh ?? null;
+    let nextCapacity = currentCapacity;
+    if (body.nominalBatteryCapacityKwh !== undefined) {
+      const value = body.nominalBatteryCapacityKwh;
+      if (value !== null && !(typeof value === 'number' && value >= 1 && value <= 300)) {
+        return c.json(
+          { error: 'INVALID_REQUEST', message: 'Battery capacity must be between 1 and 300 kWh, or empty' },
+          400,
+        );
+      }
+      nextCapacity = value;
+    }
+    if (nextCapacity !== currentCapacity) {
+      const reported =
+        existing.extensions?.batteryCapacityKwh ??
+        (await deps.storage.getLatestSnapshot(id))?.battery?.capacityKwh;
+      if (typeof reported === 'number') {
+        // The next update from the car would replace it
+        return c.json(
+          { error: 'CAPACITY_REPORTED', message: 'This car reports its own battery capacity' },
+          409,
+        );
+      }
+    }
+
     // Names are how people and AI assistants pick a car, so a new one must be unique.
     const wanted = normalizeVehicleName(nextDisplayName);
     if (wanted !== normalizeVehicleName(existing.displayName)) {
@@ -2619,9 +2645,14 @@ function validateOnboardingRedirectUri(
       displayName: nextDisplayName,
       model: nextModel,
       color: nextColor,
+      nominalBatteryCapacityKwh: nextCapacity,
       updatedAt: nowFn(),
     };
 
+    // Before the car is saved, because it needs the previous capacity
+    if (nextCapacity !== currentCapacity) {
+      await deps.storage.setBatteryCapacity(id, nextCapacity, updated.updatedAt);
+    }
     await deps.storage.upsertVehicle(updated);
     if (nextDisplayName !== existing.displayName) {
       await deps.storage.renameVehicle(id, nextDisplayName, updated.updatedAt);
@@ -2630,7 +2661,7 @@ function validateOnboardingRedirectUri(
       c,
       'vehicle.update',
       id,
-      `displayName=${nextDisplayName}, model=${nextModel ?? ''}, color=${nextColor ?? ''}`,
+      `displayName=${nextDisplayName}, model=${nextModel ?? ''}, color=${nextColor ?? ''}, batteryKwh=${nextCapacity ?? ''}`,
     );
 
     return c.json({ vehicle: updated });

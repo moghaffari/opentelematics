@@ -216,6 +216,11 @@ export class VehicleStateMachine {
     return this.machine;
   }
 
+  /** For a capacity the owner entered while the car was already being tracked. */
+  setNominalBatteryCapacity(capacityKwh: number | null): void {
+    this.machine.nominalBatteryCapacityKwh = capacityKwh;
+  }
+
   /**
    * Computes the delay in seconds until the next `vehicle_data` poll.
    * Returns `null` when polling should STOP (e.g. car is asleep/offline,

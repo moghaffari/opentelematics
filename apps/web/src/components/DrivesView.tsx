@@ -194,7 +194,10 @@ export function DrivesView({ vehicle }: DrivesViewProps) {
             <strong className="text-zinc-100">{formatNumber(totalDistance, 1)}</strong> km
           </span>
           <span>
-            <strong className="text-zinc-100">{formatNumber(totalEnergy, 2)}</strong> kWh
+            <strong className="text-zinc-100">
+              {drives.some((d) => d.energyUsedKwh != null) ? formatNumber(totalEnergy, 2) : '—'}
+            </strong>{' '}
+            kWh
           </span>
           {avgEfficiency != null && (
             <span>
@@ -209,6 +212,15 @@ export function DrivesView({ vehicle }: DrivesViewProps) {
           {error}
         </div>
       )}
+
+      {drives.length > 0 &&
+        vehicle.nominalBatteryCapacityKwh == null &&
+        drives.every((d) => d.energyUsedKwh == null) && (
+          <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5">
+            Energy and efficiency are blank because this car does not report its battery capacity.
+            The owner can enter it on the Live Dashboard with the pencil next to the car&apos;s name.
+          </div>
+        )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Drives List */}

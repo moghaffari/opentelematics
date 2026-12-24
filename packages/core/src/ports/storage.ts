@@ -32,9 +32,17 @@ export interface DateRangeQuery {
 
 export interface StorageAdapter {
   // Vehicles
-  /** Inserts a car, or updates every field except `displayName` (see `renameVehicle`). */
+  /**
+   * Inserts a car, or updates every field except `displayName` (see `renameVehicle`).
+   * A missing battery capacity keeps the stored one (see `setBatteryCapacity`).
+   */
   upsertVehicle(vehicle: Vehicle): Promise<void>;
   renameVehicle(id: string, displayName: string, updatedAt: number): Promise<void>;
+  /**
+   * Sets or removes a car's battery capacity, and recalculates the energy of finished
+   * drives that had none or got theirs from the previous capacity.
+   */
+  setBatteryCapacity(id: string, capacityKwh: number | null, updatedAt: number): Promise<void>;
   getVehicle(id: string): Promise<Vehicle | null>;
   getVehicleByExternalId(providerId: string, externalId: string): Promise<Vehicle | null>;
   listVehicles(): Promise<Vehicle[]>;

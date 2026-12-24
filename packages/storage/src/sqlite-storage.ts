@@ -444,10 +444,43 @@ export class SqliteStorageAdapter implements StorageAdapter {
     );
   }
 
+  async setBatteryCapacity(
+    id: string,
+    capacityKwh: number | null,
+    updatedAt: number,
+  ): Promise<void> {
+    const previous = (await this.getVehicle(id))?.nominalBatteryCapacityKwh ?? null;
+    await this.driver.execute(
+      'UPDATE vehicles SET nominal_battery_capacity_kwh = ?, updated_at = ? WHERE id = ?',
+      [capacityKwh, updatedAt, id],
+    );
+    // One statement, because D1 limits how many queries a request may run.
+    // Same formula as the state machine. Imported energy differs from it, so it is kept.
+    // A charge during a rebuilt drive hides how much the drive itself used.
+    await this.driver.execute(
+      `UPDATE drives SET
+        energy_used_kwh = ROUND(MAX(0, start_soc - end_soc) / 100.0 * ?, 3),
+        efficiency_wh_per_km = CASE WHEN distance_km > 0.05
+          THEN ROUND(MAX(0, start_soc - end_soc) * 10.0 * ? / distance_km, 1) END,
+        updated_at = ?
+      WHERE vehicle_id = ? AND status = 'completed'
+        AND start_soc IS NOT NULL AND end_soc IS NOT NULL
+        AND (energy_used_kwh IS NULL
+          OR ABS(energy_used_kwh - MAX(0, start_soc - end_soc) / 100.0 * ?) < 0.001)
+        AND NOT (reconstructed = 1 AND (end_soc > start_soc OR EXISTS (
+          SELECT 1 FROM charge_sessions c
+          WHERE c.vehicle_id = drives.vehicle_id
+            AND c.started_at < drives.ended_at
+            AND COALESCE(c.ended_at, drives.ended_at) > drives.started_at)))`,
+      [capacityKwh, capacityKwh, updatedAt, id, previous],
+    );
+  }
+
   /**
    * Inserts a car, or updates everything except its display name. Names change
    * only through `renameVehicle`, so a poll holding an older copy of the car
-   * cannot write back a name that was changed meanwhile.
+   * cannot write back a name that was changed meanwhile. For the same reason a
+   * missing battery capacity keeps the stored one.
    */
   async upsertVehicle(v: Vehicle): Promise<void> {
     await this.driver.execute(
@@ -469,7 +502,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
         online_state = excluded.online_state,
         state = excluded.state,
         odometer_km = excluded.odometer_km,
-        nominal_battery_capacity_kwh = excluded.nominal_battery_capacity_kwh,
+        nominal_battery_capacity_kwh = COALESCE(excluded.nominal_battery_capacity_kwh, vehicles.nominal_battery_capacity_kwh),
         last_seen_at = excluded.last_seen_at,
         polling_profile = excluded.polling_profile,
         polling_enabled = excluded.polling_enabled,
