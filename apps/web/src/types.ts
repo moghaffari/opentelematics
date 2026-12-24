@@ -227,6 +227,7 @@ export interface Vehicle {
   pollingEnabled: boolean;
   createdAt: number;
   updatedAt: number;
+  extensions?: Record<string, unknown>;
   latestSnapshot?: CanonicalSnapshot | null;
 }
 

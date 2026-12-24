@@ -97,6 +97,7 @@ export async function getOrCreateStateMachine(
   const map = deps.stateMachines;
   const existing = map?.get(vehicle.id);
   if (existing) {
+    existing.setNominalBatteryCapacity(vehicle.nominalBatteryCapacityKwh ?? null);
     return existing;
   }
 

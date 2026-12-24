@@ -208,7 +208,12 @@ export const api = {
 
   updateVehicle: (
     vehicleId: string,
-    payload: { displayName?: string; model?: string | null; color?: string | null },
+    payload: {
+      displayName?: string;
+      model?: string | null;
+      color?: string | null;
+      nominalBatteryCapacityKwh?: number | null;
+    },
   ) =>
     request<{ vehicle: Vehicle }>(`/api/vehicles/${encodeURIComponent(vehicleId)}`, {
       method: 'PATCH',
