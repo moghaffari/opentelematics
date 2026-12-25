@@ -93,6 +93,70 @@ export const OPENAPI_SPEC = {
         },
       },
     },
+    '/api/auth/passkeys/login/options': {
+      post: {
+        summary: 'Start signing in with a passkey',
+        security: [],
+        responses: {
+          '200': { description: 'WebAuthn request options with a one-time challenge, valid for 5 minutes' },
+          '404': { description: 'Passkeys need an https domain name in PUBLIC_BASE_URL, or localhost' },
+          '429': { description: 'Rate limit exceeded' },
+        },
+      },
+    },
+    '/api/auth/passkeys/login/verify': {
+      post: {
+        summary: 'Finish signing in with a passkey',
+        security: [],
+        responses: {
+          '200': { description: 'Session token with mfaVerified: true' },
+          '401': { description: 'Passkey not accepted' },
+          '429': { description: 'Rate limit exceeded' },
+        },
+      },
+    },
+    '/api/auth/passkeys': {
+      get: {
+        summary: 'List your own passkeys',
+        responses: { '200': { description: 'Names, creation dates and last use' } },
+      },
+    },
+    '/api/auth/passkeys/register/options': {
+      post: {
+        summary: 'Start adding a passkey. Needs a new authenticator or recovery code',
+        responses: {
+          '200': { description: 'WebAuthn creation options' },
+          '401': { description: 'Code missing, wrong or already used' },
+          '409': { description: 'You already have 10 passkeys' },
+        },
+      },
+    },
+    '/api/auth/passkeys/register/verify': {
+      post: {
+        summary: 'Finish adding a passkey',
+        responses: {
+          '201': { description: 'The new passkey' },
+          '400': { description: 'Passkey not accepted' },
+        },
+      },
+    },
+    '/api/auth/passkeys/{id}': {
+      patch: {
+        summary: 'Rename one of your passkeys',
+        responses: { '200': { description: 'New name' }, '404': { description: 'Passkey not found' } },
+      },
+    },
+    '/api/auth/passkeys/{id}/remove': {
+      post: {
+        summary:
+          'Remove one of your passkeys and sign out all other sessions. Needs a new authenticator or recovery code',
+        responses: {
+          '200': { description: 'New session token for this browser' },
+          '401': { description: 'Code missing, wrong or already used' },
+          '404': { description: 'Passkey not found' },
+        },
+      },
+    },
     '/api/auth/me': {
       get: {
         summary: 'Current authenticated user info',

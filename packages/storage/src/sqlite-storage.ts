@@ -21,6 +21,7 @@ import type {
   MaintenanceRecord,
   MaintenanceReminder,
   ParkingSession,
+  Passkey,
   PersonalAccessToken,
   PollingProfileId,
   Position,
@@ -410,6 +411,20 @@ function mapApiTokenRow(row: Record<string, unknown>): PersonalAccessToken {
     expiresAt: row.expires_at != null ? Number(row.expires_at) : null,
     createdAt: Number(row.created_at),
     revokedAt: row.revoked_at != null ? Number(row.revoked_at) : null,
+  };
+}
+
+function mapPasskeyRow(row: Record<string, unknown>): Passkey {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    name: String(row.name),
+    credentialId: String(row.credential_id),
+    publicKey: String(row.public_key),
+    counter: Number(row.counter),
+    transports: parseJson<string[]>(row.transports_json, []),
+    createdAt: Number(row.created_at),
+    lastUsedAt: row.last_used_at != null ? Number(row.last_used_at) : null,
   };
 }
 
@@ -1322,6 +1337,105 @@ export class SqliteStorageAdapter implements StorageAdapter {
             `UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`,
             [revokedAt, id],
           );
+    return res.changes > 0;
+  }
+
+  // -------------------------------------------------------------------------
+  // Passkeys
+  // -------------------------------------------------------------------------
+
+  async insertPasskey(passkey: Passkey): Promise<void> {
+    await this.driver.execute(
+      `INSERT INTO passkeys (
+        id, user_id, name, credential_id, public_key, counter,
+        transports_json, created_at, last_used_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        passkey.id,
+        passkey.userId,
+        passkey.name,
+        passkey.credentialId,
+        passkey.publicKey,
+        passkey.counter,
+        JSON.stringify(passkey.transports),
+        passkey.createdAt,
+        passkey.lastUsedAt,
+      ],
+    );
+  }
+
+  async listPasskeys(userId: string): Promise<Passkey[]> {
+    const rows = await this.driver.query(
+      `SELECT * FROM passkeys WHERE user_id = ? ORDER BY created_at ASC`,
+      [userId],
+    );
+    return rows.map(mapPasskeyRow);
+  }
+
+  async getPasskeyByCredentialId(credentialId: string): Promise<Passkey | null> {
+    const rows = await this.driver.query(
+      `SELECT * FROM passkeys WHERE credential_id = ? LIMIT 1`,
+      [credentialId],
+    );
+    return rows[0] ? mapPasskeyRow(rows[0]) : null;
+  }
+
+  async recordPasskeyUse(
+    id: string,
+    use: { previousCounter: number; counter: number; usedAt: number },
+  ): Promise<boolean> {
+    const res = await this.driver.execute(
+      `UPDATE passkeys SET counter = ?, last_used_at = ? WHERE id = ? AND counter = ?`,
+      [use.counter, use.usedAt, id, use.previousCounter],
+    );
+    return res.changes > 0;
+  }
+
+  async renamePasskey(id: string, userId: string, name: string): Promise<boolean> {
+    const res = await this.driver.execute(
+      `UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?`,
+      [name, id, userId],
+    );
+    return res.changes > 0;
+  }
+
+  async deletePasskey(id: string, userId: string, now: number = Date.now()): Promise<boolean> {
+    const res = await this.driver.execute(`DELETE FROM passkeys WHERE id = ? AND user_id = ?`, [
+      id,
+      userId,
+    ]);
+    if (res.changes === 0) return false;
+    // Sessions carry their issue time in whole seconds
+    await this.driver.execute(`UPDATE users SET session_invalid_before = ? WHERE id = ?`, [
+      Math.floor(now / 1000) * 1000,
+      userId,
+    ]);
+    return true;
+  }
+
+  async savePasskeyChallenge(
+    challenge: string,
+    userId: string | null,
+    expiresAt: number,
+    now: number = Date.now(),
+  ): Promise<void> {
+    await this.driver.execute(`DELETE FROM passkey_challenges WHERE expires_at <= ?`, [now]);
+    await this.driver.execute(
+      `INSERT INTO passkey_challenges (challenge, user_id, expires_at) VALUES (?, ?, ?)`,
+      [challenge, userId, expiresAt],
+    );
+  }
+
+  async consumePasskeyChallenge(
+    challenge: string,
+    userId: string | null,
+    now: number = Date.now(),
+  ): Promise<boolean> {
+    // One statement, so two answers at the same time cannot both succeed
+    const res = await this.driver.execute(
+      `DELETE FROM passkey_challenges WHERE challenge = ? AND user_id IS ? AND expires_at > ?`,
+      [challenge, userId, now],
+    );
     return res.changes > 0;
   }
 

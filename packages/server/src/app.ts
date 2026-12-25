@@ -149,6 +149,7 @@ import {
 } from './volvo-loader.js';
 import { BmwLimitError, BmwSignInExpiredError } from './bmw-loader.js';
 import { registerBmwRoutes } from './bmw-routes.js';
+import { passkeySite, registerPasskeyRoutes } from './passkey-routes.js';
 import type { AppEnv, AuthUserView, ServerDeps } from './types.js';
 
 const TESLA_PUBLIC_KEY_SETTING = 'tesla.public_key_pem';
@@ -461,6 +462,7 @@ function isPublicApiRoute(method: string, path: string): boolean {
   if (method === 'POST' && path === '/api/auth/setup') return true;
   if (method === 'POST' && path === '/api/auth/login') return true;
   if (method === 'POST' && path === '/api/auth/demo-login') return true;
+  if (method === 'POST' && /^\/api\/auth\/passkeys\/login\/(options|verify)$/.test(path)) return true;
   if (method === 'GET' && /^\/api\/auth\/oauth\/[^/]+\/(start|callback)$/.test(path)) return true;
   if (method === 'GET' && /^\/api\/share\/[^/]+$/.test(path)) return true;
   return false;
@@ -632,6 +634,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
   app.use('/api/auth/login', authRateLimiter);
   app.use('/api/auth/setup', authRateLimiter);
   app.use('/api/auth/mfa/verify', authRateLimiter);
+  app.use('/api/auth/passkeys/login/*', authRateLimiter);
 
   async function recordAudit(
     c: Context<AppEnv>,
@@ -932,7 +935,9 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       method !== 'OPTIONS' &&
       !(method === 'POST' && path === '/api/realtime/ticket');
     const isOnboarding = path.startsWith('/api/onboarding/');
-    if ((isMutation || isOnboarding) && role !== 'owner') {
+    // Everyone manages their own passkeys; the routes only ever touch the signed-in user's
+    const isOwnPasskeys = path.startsWith('/api/auth/passkeys');
+    if ((isMutation || isOnboarding) && !isOwnPasskeys && role !== 'owner') {
       return c.json(
         { error: 'FORBIDDEN', message: 'Owner authorization required' },
         403,
@@ -967,6 +972,7 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       demoMode,
       hasOwner,
       setupTokenRequired: !hasOwner && Boolean(deps.setupToken),
+      passkeyHost: passkeySite(c, publicOrigin, demoMode)?.rpId ?? null,
     });
   });
 
@@ -1534,6 +1540,15 @@ export function createApp(deps: ServerDeps): Hono<AppEnv> {
       user: toUserView(updatedUser),
       mfaVerified: true,
     });
+  });
+
+  registerPasskeyRoutes(app, deps, {
+    siteFor: (c) => passkeySite(c, publicOrigin, demoMode),
+    limitMfaAttempts,
+    checkCurrentMfaCode,
+    recordAudit,
+    toUserView,
+    nowFn,
   });
 
   app.get('/api/auth/me', async (c) => {

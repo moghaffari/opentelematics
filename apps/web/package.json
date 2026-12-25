@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "^14.2.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.511.0",
     "qrcode": "^1.5.4",

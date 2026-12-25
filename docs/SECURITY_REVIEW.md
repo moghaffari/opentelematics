@@ -49,6 +49,12 @@ OpenTelematics was audited against the security, privacy, and read-only guarante
   - Constant-time string comparison across `[-window, +window]` (default `±1` 30-second step).
   - 8 single-use recovery codes (unambiguous alphabet), stored only as SHA-256 hashes and atomically removed upon use.
   - TOTP secrets are encrypted at rest with AES-256-GCM before storage.
+- **Passkeys (`packages/server/src/passkey-routes.ts`, verified with `@simplewebauthn/server`):**
+  - User verification (face, fingerprint or PIN) is required, so a passkey sign-in issues a full `mfaVerified: true` session.
+  - Challenges are random, stored server-side, valid for 5 minutes, bound to signing in or to one user adding a passkey, and used up by the first answer.
+  - The host name and origin come from `PUBLIC_BASE_URL`, or are limited to `localhost`; a request header cannot choose another host.
+  - Adding or removing a passkey needs a fresh authenticator or recovery code. Removing one ends all other sessions of that user.
+  - Only public keys are stored. A use counter that goes back is refused. API and AI tokens cannot reach these routes.
 
 ### 2.3 Pluggable Identity Provider Architecture
 - **`IdentityProvider` & `IdentityProviderRegistry` (`packages/core/src/security/identity-provider.ts`):**

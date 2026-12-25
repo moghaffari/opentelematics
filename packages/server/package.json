@@ -18,6 +18,7 @@
     "@opentelematics/provider-simulator": "*",
     "@opentelematics/provider-tesla": "*",
     "@opentelematics/provider-volvo": "*",
+    "@simplewebauthn/server": "^14.2.1",
     "hono": "^4.7.0"
   },
   "scripts": {

@@ -25,16 +25,24 @@ import type {
 import { formatDateShort, formatDateTime } from '../utils/format';
 import { IS_STATIC_DEMO } from '../utils/env';
 import { AiAssistantsCard } from './AiAssistantsCard';
+import { PasskeysCard } from './PasskeysCard';
 import { TimeZoneCard } from './TimeZoneCard';
 
 interface SettingsViewProps {
+  /** Undefined in the demo, which has no accounts. */
+  passkeysUsable?: boolean;
   vehicles: Vehicle[];
   selectedVehicleId: string | null;
   /** Opens the AI assistant setup page. */
   onOpenAiSetup?: () => void;
 }
 
-export function SettingsView({ vehicles, selectedVehicleId, onOpenAiSetup }: SettingsViewProps) {
+export function SettingsView({
+  vehicles,
+  selectedVehicleId,
+  passkeysUsable,
+  onOpenAiSetup,
+}: SettingsViewProps) {
   const [backupBusy, setBackupBusy] = useState(false);
 
   // CSV Importer state
@@ -415,6 +423,8 @@ export function SettingsView({ vehicles, selectedVehicleId, onOpenAiSetup }: Set
           </form>
         </div>
       </div>
+
+      {passkeysUsable !== undefined && <PasskeysCard usable={passkeysUsable} />}
 
       {!IS_STATIC_DEMO && <TimeZoneCard />}
 
