@@ -617,6 +617,22 @@ export interface PersonalAccessToken {
   revokedAt: number | null;
 }
 
+/** A passkey a user can sign in with. Holds the public key only; the private key never leaves the device. */
+export interface Passkey {
+  id: string;
+  userId: string;
+  name: string;
+  /** Identifier the device gave the passkey (base64url). */
+  credentialId: string;
+  /** COSE public key (base64url). */
+  publicKey: string;
+  /** Use counter last reported by the device. Stays 0 for passkeys that sync between devices. */
+  counter: number;
+  transports: string[];
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
 export interface PrivacyConfig {
   pauseLocationLogging: boolean;
   retentionDays: number | null;

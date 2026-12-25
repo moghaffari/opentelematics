@@ -349,6 +349,37 @@ export const apiTokensTable = sqliteTable(
   ],
 );
 
+export const passkeysTable = sqliteTable(
+  'passkeys',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => usersTable.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    credentialId: text('credential_id').notNull(),
+    publicKey: text('public_key').notNull(),
+    counter: integer('counter').notNull().default(0),
+    transportsJson: text('transports_json').notNull().default('[]'),
+    createdAt: integer('created_at').notNull(),
+    lastUsedAt: integer('last_used_at'),
+  },
+  (t) => [
+    uniqueIndex('idx_passkeys_credential').on(t.credentialId),
+    index('idx_passkeys_user').on(t.userId, t.createdAt),
+  ],
+);
+
+export const passkeyChallengesTable = sqliteTable(
+  'passkey_challenges',
+  {
+    challenge: text('challenge').primaryKey(),
+    userId: text('user_id').references(() => usersTable.id, { onDelete: 'cascade' }),
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (t) => [index('idx_passkey_challenges_expires').on(t.expiresAt)],
+);
+
 export const revokedTokensTable = sqliteTable(
   'revoked_tokens',
   {
@@ -464,6 +495,8 @@ export const schema = {
   alertsTable,
   auditLogsTable,
   apiTokensTable,
+  passkeysTable,
+  passkeyChallengesTable,
   revokedTokensTable,
   rateLimitsTable,
   autoTagRulesTable,

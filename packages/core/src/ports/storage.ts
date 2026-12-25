@@ -14,6 +14,7 @@ import type {
   MaintenanceRecord,
   MaintenanceReminder,
   ParkingSession,
+  Passkey,
   PersonalAccessToken,
   Position,
   ProviderCredential,
@@ -141,6 +142,28 @@ export interface StorageAdapter {
   getApiTokenByHash(tokenHash: string): Promise<PersonalAccessToken | null>;
   touchApiToken(id: string, usedAt?: number): Promise<void>;
   revokeApiToken(id: string, revokedAt?: number, userId?: string): Promise<boolean>;
+
+  // Passkeys
+  insertPasskey(passkey: Passkey): Promise<void>;
+  listPasskeys(userId: string): Promise<Passkey[]>;
+  getPasskeyByCredentialId(credentialId: string): Promise<Passkey | null>;
+  /** Saves a sign-in, unless another one has moved the use counter since `previousCounter` was read. */
+  recordPasskeyUse(
+    id: string,
+    use: { previousCounter: number; counter: number; usedAt: number },
+  ): Promise<boolean>;
+  renamePasskey(id: string, userId: string, name: string): Promise<boolean>;
+  /** Removes the passkey and ends the user's sessions issued before `now`. */
+  deletePasskey(id: string, userId: string, now?: number): Promise<boolean>;
+  /** `userId` is set when the challenge is for adding a passkey, and null when it is for signing in. */
+  savePasskeyChallenge(
+    challenge: string,
+    userId: string | null,
+    expiresAt: number,
+    now?: number,
+  ): Promise<void>;
+  /** Uses the challenge up. False if it is unknown, expired, already used or meant for someone else. */
+  consumePasskeyChallenge(challenge: string, userId: string | null, now?: number): Promise<boolean>;
 
   // Security Hardening (TOTP anti-replay, JWT revocation, persistent rate limiting)
   recordTotpStepIfNewer(userId: string, step: number, now?: number): Promise<boolean>;
