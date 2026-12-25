@@ -79,7 +79,7 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 .
 ├── .env.example                           # Environment template (secrets, OAuth, demo mode, polling)
 ├── .gitignore                             # Ignores node_modules, dist, *.tsbuildinfo, .env, *.db, .wrangler
-├── Dockerfile                             # Multi-stage Node 24-slim image (builds SPA + server, ARM64/AMD64)
+├── Dockerfile                             # Multi-stage Node 26 Alpine image (builds SPA + server, ARM64/AMD64)
 ├── docker-compose.yml                     # Local / VPS / Raspberry Pi container orchestration with /data volume
 ├── LICENSE                                # GNU Affero General Public License v3.0 (AGPL-3.0-or-later)
 ├── package.json                           # Root npm workspaces ("packages/*", "apps/*") & scripts
