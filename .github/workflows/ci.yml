@@ -38,10 +38,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js 24
+      - name: Setup Node.js 26
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
           cache: 'npm'
 
       - name: Install dependencies
@@ -61,3 +61,59 @@ jobs:
 
       - name: Build browser demo
         run: npm run build -w @opentelematics/demo
+
+  # The oldest version the app supports ("engines" in package.json)
+  test-node-24:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build packages
+        run: npm run build
+
+      - name: Run test suite
+        run: npm test
+
+  docker-image:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Intel/AMD servers, and ARM such as a Raspberry Pi
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build -t opentelematics:ci .
+
+      - name: Start it and wait until it is healthy
+        run: |
+          docker run -d --name app -p 127.0.0.1:3000:3000 \
+            -e ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+            -e SESSION_SECRET="$(openssl rand -hex 32)" \
+            opentelematics:ci
+          for _ in $(seq 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health; then ok=1; break; fi
+            sleep 1
+          done
+          docker logs app
+          test "${ok:-}" = 1
+          # The web app is in the image, and data needs a sign-in
+          curl -fsS http://127.0.0.1:3000/ | grep -q '<div id="root">'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/vehicles)" = 401

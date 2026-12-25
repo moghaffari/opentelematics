@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
-# Multi-arch (linux/amd64, linux/arm64) production Dockerfile for OpenTelematics (Node 24 Alpine).
-# Uses Node 24's built-in node:sqlite — zero native node-gyp compilation required.
+# Multi-arch (linux/amd64, linux/arm64) production Dockerfile for OpenTelematics (Node 26 Alpine).
+# Uses Node's built-in node:sqlite — zero native node-gyp compilation required.
 
 FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
 WORKDIR /app
