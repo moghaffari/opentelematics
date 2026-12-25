@@ -55,6 +55,15 @@ export interface AuthProvidersResponse {
   demoMode: boolean;
   hasOwner: boolean;
   setupTokenRequired?: boolean;
+  /** Host name passkeys work on, or null when the server cannot offer them. */
+  passkeyHost?: string | null;
+}
+
+export interface PasskeyMeta {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt: number | null;
 }
 
 export interface AuthMeResponse {

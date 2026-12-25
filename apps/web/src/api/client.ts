@@ -1,4 +1,10 @@
 import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON,
+} from '@simplewebauthn/browser';
+import type {
   AdvancedAnalyticsResponse,
   AlertConfig,
   AlertRecord,
@@ -22,6 +28,7 @@ import type {
   MfaEnrollResponse,
   MfaVerifyResponse,
   McpConfig,
+  PasskeyMeta,
   PersonalAccessTokenMeta,
   PollVehicleResult,
   PollingChoice,
@@ -202,6 +209,46 @@ export const api = {
       method: 'POST',
       body: { code },
     }),
+
+  // Passkeys
+  passkeyLoginOptions: () =>
+    request<PublicKeyCredentialRequestOptionsJSON>('/api/auth/passkeys/login/options', {
+      method: 'POST',
+      skipAuth: true,
+    }),
+
+  passkeyLoginVerify: (response: AuthenticationResponseJSON) =>
+    request<MfaVerifyResponse>('/api/auth/passkeys/login/verify', {
+      method: 'POST',
+      body: { response },
+      skipAuth: true,
+    }),
+
+  listPasskeys: () => request<{ passkeys: PasskeyMeta[] }>('/api/auth/passkeys'),
+
+  passkeyRegisterOptions: (code: string) =>
+    request<PublicKeyCredentialCreationOptionsJSON>('/api/auth/passkeys/register/options', {
+      method: 'POST',
+      body: { code },
+    }),
+
+  passkeyRegisterVerify: (name: string, response: RegistrationResponseJSON) =>
+    request<{ passkey: PasskeyMeta }>('/api/auth/passkeys/register/verify', {
+      method: 'POST',
+      body: { name, response },
+    }),
+
+  renamePasskey: (id: string, name: string) =>
+    request<{ ok: boolean; name: string }>(`/api/auth/passkeys/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: { name },
+    }),
+
+  removePasskey: (id: string, code: string) =>
+    request<{ ok: boolean; token: string }>(
+      `/api/auth/passkeys/${encodeURIComponent(id)}/remove`,
+      { method: 'POST', body: { code } },
+    ),
 
   // Vehicles (Read-Only Telemetry + Cosmetic Customization)
   listVehicles: () => request<{ vehicles: Vehicle[] }>('/api/vehicles'),

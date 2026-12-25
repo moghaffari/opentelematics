@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import {
   Check,
   Copy,
+  Fingerprint,
   KeyRound,
   Lock,
   LogOut,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError, setStoredToken } from '../api/client';
 import { IS_STATIC_DEMO } from '../utils/env';
+import { passkeyErrorMessage, passkeysUsable, signInWithPasskey } from '../utils/passkeys';
 import type { AuthProvidersResponse, AuthUserView, MfaEnrollResponse } from '../types';
 
 interface AuthGateProps {
@@ -110,6 +112,20 @@ export function AuthGate({
       onAuthUpdated(res.user, false, providers.demoMode);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Login failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handlePasskeyLogin() {
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await signInWithPasskey();
+      setStoredToken(res.token);
+      onAuthUpdated(res.user, true, providers.demoMode);
+    } catch (err) {
+      setError(passkeyErrorMessage(err, 'Could not sign in with a passkey'));
     } finally {
       setLoading(false);
     }
@@ -336,10 +352,29 @@ export function AuthGate({
                 </h2>
                 <p className="text-xs text-zinc-400 mt-1">
                   {providers.hasOwner
-                    ? 'Authenticate with your owner credentials or SSO provider. MFA is required.'
+                    ? 'A passkey signs you in on its own. A password or single sign-on also needs a code.'
                     : 'Create the initial owner account. You will enroll TOTP MFA immediately after.'}
                 </p>
               </div>
+
+              {providers.hasOwner && passkeysUsable(providers) && (
+                <div className="space-y-4">
+                  <button
+                    type="button"
+                    onClick={handlePasskeyLogin}
+                    disabled={loading}
+                    className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-zinc-100 hover:bg-white disabled:opacity-50 text-zinc-950 font-semibold text-sm transition cursor-pointer"
+                  >
+                    <Fingerprint className="w-4 h-4" />
+                    Sign in with a passkey
+                  </button>
+                  <div className="flex items-center gap-3 text-[11px] text-zinc-500">
+                    <span className="flex-1 border-t border-zinc-800" />
+                    or use your password
+                    <span className="flex-1 border-t border-zinc-800" />
+                  </div>
+                </div>
+              )}
 
               <form
                 onSubmit={providers.hasOwner ? handleLogin : handleOwnerSetup}

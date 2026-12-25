@@ -81,6 +81,8 @@ Until you create the owner account, anyone who finds the URL could claim it. Eit
 npx wrangler secret put SETUP_TOKEN
 ```
 
+**Passkeys** work once `PUBLIC_BASE_URL` in `wrangler.toml` is the https address you open the app at. Changing the domain means adding passkeys again; password sign-in keeps working.
+
 Optional external OAuth providers (mandatory TOTP MFA still applies after OAuth login):
 
 ```bash

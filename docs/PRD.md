@@ -245,7 +245,7 @@ OpenTelematics is **read-only** and does not send write/control commands to vehi
 ### 6.10 Security, Users & Admin
 | ID | Feature | Priority | Phase |
 |---|---|---|---|
-| SE-1 | **All-API Auth, Authorization & Mandatory MFA**: Every API route (outside login/OAuth bootstrap, `/api/health`, and Tesla `.well-known` key) is gated by authentication, **mandatory MFA** (TOTP RFC 6238 with QR setup & hashed recovery codes), and authorization middleware. Supports **Google OAuth**, **GitHub OAuth**, or local owner account behind a pluggable `IdentityProvider` interface (extensible to OIDC & **SAML 2.0**). | Must | MVP |
+| SE-1 | **All-API Auth, Authorization & Mandatory MFA**: Every API route (outside login/OAuth bootstrap, `/api/health`, and Tesla `.well-known` key) is gated by authentication, **mandatory MFA** (TOTP RFC 6238 with QR setup & hashed recovery codes), and authorization middleware. Supports **Google OAuth**, **GitHub OAuth**, or local owner account behind a pluggable `IdentityProvider` interface (extensible to OIDC & **SAML 2.0**). A passkey that checks the user (face, fingerprint or PIN) counts as both factors and signs in directly. | Must | MVP |
 | SE-2 | Provider tokens and private keys **encrypted at rest** (AES-GCM, key from Worker secret / env var) | Must | MVP |
 | SE-3 | **Simple RBAC** (deferred to v2): Owner / Viewer roles with per-vehicle grants for family or small-fleet sharing | Could | v2 |
 | SE-4 | Location privacy: data retention policy, home-zone fuzzing on shared views, "pause location logging" | Should | v1 |

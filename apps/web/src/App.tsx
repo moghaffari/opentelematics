@@ -8,6 +8,8 @@ import {
 } from './api/transport';
 import { AlertsView } from './components/AlertsView';
 import { AuthGate } from './components/AuthGate';
+import { PasskeyOffer } from './components/PasskeyOffer';
+import { passkeysUsable } from './utils/passkeys';
 import { BudgetView } from './components/BudgetView';
 import { ChargesView } from './components/ChargesView';
 import { DashboardView } from './components/DashboardView';
@@ -367,6 +369,9 @@ export function App() {
       />
 
       <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+        {!demoMode && activeTab === 'dashboard' && passkeysUsable(providers) && (
+          <PasskeyOffer userId={user.id} onSetUp={() => setActiveTab('settings')} />
+        )}
         {activeTab === 'dashboard' && (
           <DashboardView
             vehicle={selectedVehicle}
@@ -408,6 +413,7 @@ export function App() {
           <SettingsView
             vehicles={vehicles}
             selectedVehicleId={selectedVehicle?.id ?? null}
+            passkeysUsable={demoMode ? undefined : passkeysUsable(providers)}
             onOpenAiSetup={() => setActiveTab('ai-setup')}
           />
         )}
