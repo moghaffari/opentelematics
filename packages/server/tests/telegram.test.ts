@@ -121,7 +121,7 @@ describe('Telegram alerts', () => {
     } as AlertRecord;
     const config = await loadAlertConfig(base);
     await notifyVehicleAlerts(base, { id: 'v', displayName: 'Car' }, [alert], config, T0);
-    expect(JSON.parse(sent[0]!.body).text).toBe('Low Battery\nCar: 15% left');
+    expect(JSON.parse(sent[0]!.body).text).toBe('🪫 Low Battery\nCar: 15% left');
     await notifyVehicleAlerts(base, { id: 'v', displayName: 'Car' }, [alert], config, T0 + 60_000);
     expect(sent).toHaveLength(1);
   });

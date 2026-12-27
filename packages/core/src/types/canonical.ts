@@ -646,6 +646,8 @@ export type AlertType =
   | 'closure_open'
   | 'tpms_low'
   | 'software_update'
+  | 'charge_complete'
+  | 'charge_stopped'
   | 'budget_warning'
   | 'budget_paused';
 
@@ -668,6 +670,8 @@ export interface AlertConfig {
   notifyUnlockedParked: boolean;
   notifyClosureOpen: boolean;
   notifySoftwareUpdate: boolean;
+  notifyChargeComplete: boolean;
+  notifyChargeStopped: boolean;
   webhookUrl?: string;
   ntfyUrl?: string;
   ntfyTopic?: string;

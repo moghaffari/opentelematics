@@ -6,6 +6,7 @@ import {
   VehicleStateMachine,
   evaluateAutoTagRules,
   evaluateBudgetAlert,
+  evaluateChargeAlert,
   evaluateSnapshotAlerts,
   getBillingPeriod,
   type AlertConfig,
@@ -517,6 +518,18 @@ export async function persistTransition(
       budgetStatus,
       nowMs,
     });
+    for (const event of transition.events) {
+      if (event.type !== 'charge_completed') continue;
+      const alert = evaluateChargeAlert({
+        vehicleId: vehicle.id,
+        session: event.chargeSession,
+        snapshot,
+        state: transition.nextState,
+        config: alertConfig,
+        nowMs,
+      });
+      if (alert) alerts.push(alert);
+    }
     for (const alert of alerts) {
       await deps.storage.insertAlert(alert);
       deps.eventHub?.emit({

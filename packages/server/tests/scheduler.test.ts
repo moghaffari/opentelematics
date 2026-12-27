@@ -5,6 +5,7 @@ import {
   generatePersonalAccessToken,
   signSessionToken,
   type CanonicalSnapshot,
+  type ChargingState,
   type SessionPayload,
   type Vehicle,
   type VehicleOnlineState,
@@ -39,7 +40,7 @@ async function setup(
   await runMigrations(driver);
   const storage = new SqliteStorageAdapter(driver);
 
-  const car = { online: 'online' as VehicleOnlineState, driving: false, soc: 80, odo: 1000.4, trunkOpen: false, doorOpen: false, tyreBar: 3, fail: false };
+  const car = { online: 'online' as VehicleOnlineState, driving: false, soc: 80, odo: 1000.4, trunkOpen: false, doorOpen: false, tyreBar: 3, fail: false, charging: 'disconnected' as ChargingState };
   const clock = { now: START };
   const dataCalls: number[] = [];
   const statusCalls: number[] = [];
@@ -67,6 +68,7 @@ async function setup(
         battery: { soc: car.soc, capacityKwh: 75 },
         closures: { trunkOpen: car.trunkOpen, doorsOpen: { fl: car.doorOpen } },
         tires: { pressureBar: { fl: car.tyreBar } },
+        charging: { state: car.charging, powerKw: car.charging === 'charging' ? 11 : 0, chargeLimitSoc: 80 },
         drive: { gear: car.driving ? 'D' : 'P', speedKmh: car.driving ? 50 : 0, odometerKm: car.odo },
       } as unknown as CanonicalSnapshot;
     },
@@ -407,6 +409,55 @@ describe('alert delivery', () => {
     t.clock.now += 2 * MIN;
     await t.tick();
     expect(t.sent).toHaveLength(4);
+  });
+
+  /** Charges for half an hour, then ends in the given state. */
+  const charge = async (t: Awaited<ReturnType<typeof setup>>, end: ChargingState, endSoc: number) => {
+    t.car.soc = endSoc - 10;
+    t.car.charging = 'charging';
+    await t.run(30);
+    t.car.soc = endSoc;
+    t.car.charging = end;
+  };
+
+  it('sends one message when a charge is complete', async () => {
+    const t = await setup();
+    await configure(t.storage);
+    await charge(t, 'complete', 80);
+    await t.run(60);
+    expect(t.sent).toHaveLength(2);
+    expect(t.sent[0]!.body).toContain('Battery is at 80%');
+    const alerts = await t.storage.listAlerts('v1');
+    expect(alerts.map((a) => a.type)).toEqual(['charge_complete']);
+  });
+
+  it('warns once when a charger keeps stopping and starting', async () => {
+    const t = await setup();
+    await configure(t.storage);
+    for (let i = 0; i < 3; i += 1) {
+      t.car.charging = 'charging';
+      t.car.soc = 50 + i * 3;
+      await t.run(7);
+      t.car.soc += 3;
+      t.car.charging = 'stopped';
+      await t.run(7);
+    }
+    expect(t.sent).toHaveLength(2);
+    expect(t.sent[0]!.body).toContain('below the 80% limit');
+  });
+
+  it('retries a charge message on the channel that failed, and only there', async () => {
+    const t = await setup();
+    await configure(t.storage);
+    await charge(t, 'complete', 80);
+    t.network.webhookOk = false;
+    await t.run(7);
+    t.network.webhookOk = true;
+    const failedTries = t.sent.filter((s) => s.url === WEBHOOK).length;
+    expect(failedTries).toBeGreaterThan(0);
+    await t.run(90);
+    expect(t.sent.filter((s) => s.url === WEBHOOK)).toHaveLength(failedTries + 1);
+    expect(t.sent.filter((s) => s.url !== WEBHOOK)).toHaveLength(1);
   });
 
   it('never sends anything in Demo Mode', async () => {

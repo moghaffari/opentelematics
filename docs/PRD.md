@@ -42,7 +42,7 @@ Checked against the code on 2026-12-21. IDs refer to the feature tables in §6. 
 | BH-2 | Standby loss per day, Sentry Mode cost | Cabin overheat protection share |
 | BH-3 | Software version history | Release notes |
 | AL-1 | Webhook, ntfy and Telegram | Web Push, email, Pushover |
-| AL-2 | Low battery, unlocked, open door/window/trunk, tire pressure, software update | Charge complete, charging stopped, sentry event |
+| AL-2 | Low battery, unlocked, open door/window/trunk, tire pressure, software update, charge complete, charging stopped | Sentry event |
 | AL-3 | Places used for tariffs and auto-tagging | Enter and exit alerts |
 | AL-5 | Budget warning and paused alerts | Tesla billing-limit and streaming alerts |
 | DI-4 | JSON, CSV and GPX export; CSV import | SQLite file download, restoring from JSON |

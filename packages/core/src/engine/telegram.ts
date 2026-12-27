@@ -1,4 +1,5 @@
 import type { NotificationPayload, Notifier } from '../ports/storage.js';
+import { notificationIcon } from './notification-icons.js';
 
 const TELEGRAM_API = 'https://api.telegram.org';
 const TIMEOUT_MS = 5000;
@@ -43,16 +44,18 @@ export class TelegramNotifier implements Notifier {
   }
 
   async send(payload: NotificationPayload): Promise<void> {
-    const text = `${payload.title}\n${payload.body}`;
+    const icon = `${notificationIcon(payload).emoji} `;
+    const text = `${icon}${payload.title}\n${payload.body}`;
     const res = await this.fetchImpl(this.url, {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: { 'Content-Type': 'application/json' },
-      // Plain text (no parse_mode), so car and place names can't break or format the message
+      // Bold is set by position (no parse_mode), so car names can't break or format the message
       body: JSON.stringify({
         chat_id: this.chatId,
         text: text.length > MAX_TEXT_LENGTH ? `${text.slice(0, MAX_TEXT_LENGTH - 1)}…` : text,
+        entities: [{ type: 'bold', offset: icon.length, length: payload.title.length }],
       }),
     });
     if (!res.ok) throw new Error(`TelegramNotifier failed with HTTP ${res.status}`);

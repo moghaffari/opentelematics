@@ -119,6 +119,7 @@ describe('Alert Evaluator & Web-Standard Notifiers', () => {
     expect(init?.method).toBe('POST');
     expect((init?.headers as Record<string, string>).Priority).toBe('5');
     expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer tk_secret');
+    expect((init?.headers as Record<string, string>).Tags).toBe('money_with_wings');
     expect(init?.body).toBe('Polling paused at $10.00');
   });
 });
