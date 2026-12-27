@@ -89,8 +89,8 @@ export interface VehicleProvider {
   readonly pricing?: PricingModel;
   readonly stream?: StreamingSupport;
   /**
-   * Set when the maker allows only this many requests a day for the whole account. Checks are
-   * then spread evenly over the day instead of following the owner's polling settings.
+   * Set when only this many checks a day are allowed for the whole account, by the maker or as our
+   * own careful limit. Checks are then spread evenly over the day instead of following the owner's polling settings.
    */
   readonly dailyRequestLimit?: number;
 

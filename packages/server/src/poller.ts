@@ -176,7 +176,7 @@ export async function pollVehicleOnce(
       return {
         polled: false,
         skipped: true,
-        reason: `The maker allows only ${dailyLimit} requests a day, so manual updates are limited to ${MAX_LIMITED_MANUAL_POLLS} a day. The car keeps updating on its own.`,
+        reason: `Checks for this maker are limited to ${dailyLimit} a day, so manual updates are limited to ${MAX_LIMITED_MANUAL_POLLS} a day. The car keeps updating on its own.`,
         onlineState: vehicle.onlineState,
         vehicle,
         nextPollDelaySec: null,
@@ -388,7 +388,12 @@ async function executePoll(
     state: transition.nextState,
     odometerKm: snapshot.drive?.odometerKm ?? vehicle.odometerKm ?? null,
     nominalBatteryCapacityKwh:
-      snapshot.battery?.capacityKwh ?? vehicle.nominalBatteryCapacityKwh ?? null,
+      snapshot.battery?.capacityKwh ??
+      vehicle.nominalBatteryCapacityKwh ??
+      // Only a guess, so it never replaces a value the owner entered
+      (typeof snapshot.extensions?.estimatedCapacityKwh === 'number'
+        ? snapshot.extensions.estimatedCapacityKwh
+        : null),
     lastSeenAt: snapshot.timestamp,
     updatedAt: now,
   };

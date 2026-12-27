@@ -18,6 +18,7 @@ import {
   loadPrivacyConfig,
   loadTeslaProviderFromStorage,
   loadBmwProviderFromStorage,
+  loadHyundaiProvidersFromStorage,
   loadVolvoProviderFromStorage,
   pollVehicleIfDue,
   runScheduledDigest,
@@ -152,6 +153,14 @@ async function main(): Promise<void> {
     }
   } catch (err) {
     console.warn('[opentelematics] Failed to load stored BMW provider:', errorForLog(err));
+  }
+
+  try {
+    for (const provider of await loadHyundaiProvidersFromStorage(storage, encryptionKey, fetchImpl)) {
+      providers.register(provider);
+    }
+  } catch (err) {
+    console.warn('[opentelematics] Failed to load stored Hyundai/Kia providers:', errorForLog(err));
   }
 
   const identityProviders = new IdentityProviderRegistry();

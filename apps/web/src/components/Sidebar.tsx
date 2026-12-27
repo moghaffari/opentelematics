@@ -51,6 +51,7 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Gauge }[] = [
   { id: 'onboarding', label: 'Tesla Setup', icon: KeyRound },
   { id: 'volvo-onboarding', label: 'Volvo Setup', icon: KeyRound },
   { id: 'bmw-onboarding', label: 'BMW Setup', icon: KeyRound },
+  { id: 'hyundai-onboarding', label: 'Hyundai & Kia Setup', icon: KeyRound },
   { id: 'ai-setup', label: 'AI Assistants', icon: Bot },
   { id: 'settings', label: 'Data & Security', icon: Database },
 ];
@@ -59,7 +60,13 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Gauge }[] = [
 const VISIBLE_NAV_ITEMS = IS_STATIC_DEMO
   ? NAV_ITEMS.filter(
       (item) =>
-        !['onboarding', 'volvo-onboarding', 'bmw-onboarding', 'ai-setup'].includes(item.id),
+        ![
+          'onboarding',
+          'volvo-onboarding',
+          'bmw-onboarding',
+          'hyundai-onboarding',
+          'ai-setup',
+        ].includes(item.id),
     )
   : NAV_ITEMS;
 

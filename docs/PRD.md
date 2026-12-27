@@ -67,6 +67,7 @@ ON-3 virtual key pairing, and CH-5 and CH-6 smart and solar charging control. Al
 | Tesla Fleet API | Connected (poll mode) |
 | Volvo Connected Vehicle and Energy API | Connected |
 | BMW CarData (BMW, MINI) | Connected over REST; live values seen on one real car, charging history not confirmed yet |
+| Vehicle Data API (Hyundai, Kia, Genesis; Europe only) | Connected over REST (2026-12-27); not tested with a real car yet |
 | Simulator | Connected in demo mode |
 | Smartcar (~40 brands) | Tested library, not connected to the app |
 
@@ -270,7 +271,7 @@ flowchart LR
   subgraph Providers
     T["Tesla Fleet API"]
     TT["Tesla Fleet Telemetry"]
-    X["Future: BMW / Hyundai / Smartcar ..."]
+    X["Other providers: Volvo / BMW / Hyundai, Kia, Genesis ..."]
   end
   subgraph Core["Core (runtime-agnostic)"]
     PI["Provider Interface + Capabilities"]
@@ -315,7 +316,7 @@ interface VehicleProvider {
 - **Capabilities are explicit.** The UI renders features based on capabilities, never on brand.
 - **Canonical entities:** `Vehicle`, `Snapshot` (battery, charging, climate, location, closures, tires, software), `Position`, `Drive`, `ChargeSession`, `ParkingSession`, `Command`, `Event`, `ApiUsage`.
 - Brand-specific extras live in a typed `extensions` bag so no data is lost.
-- **Candidate future providers:** Smartcar (covers ~40 brands with one integration), BMW/Mini CarData, Mercedes-Benz, Hyundai/Kia/Genesis, Ford, VW Group, Polestar, Rivian, plus a generic **OBD-II / ABRP-style MQTT** provider for cars without APIs.
+- **Candidate future providers:** Smartcar (covers ~40 brands with one integration), Mercedes-Benz, Ford, VW Group, Polestar, Rivian, plus a generic **OBD-II / ABRP-style MQTT** provider for cars without APIs. BMW/MINI and Hyundai/Kia/Genesis were on this list and are now connected (see [Providers](#providers)).
 
 ### 7.3 Deployment Targets
 
@@ -451,7 +452,7 @@ Exit criteria (the MVP one has not been confirmed yet):
 - **Language:** TypeScript (strict), npm workspaces
 - **HTTP framework:** Hono (runs on Workers, Node.js and in the browser demo)
 - **Storage:** Drizzle schema on SQLite: Cloudflare D1, Durable Object SQLite, Node's built-in `node:sqlite`, and sql.js in the browser demo
-- **Packages:** `core`, `storage`, `server`, `provider-tesla`, `provider-volvo`, `provider-bmw`, `provider-smartcar`, `provider-simulator`, `provider-conformance`
+- **Packages:** `core`, `storage`, `server`, `provider-tesla`, `provider-volvo`, `provider-bmw`, `provider-hyundai`, `provider-smartcar`, `provider-simulator`, `provider-conformance`
 - **Apps:** `cloudflare`, `node`, `web`, `demo`
 - **Testing:** Vitest and the provider conformance suite
 - **Distribution:** Docker image built from the repository, Raspberry Pi install script, Cloudflare guide, GitHub Pages demo

@@ -540,6 +540,30 @@ export type BmwSignInProgress =
   | { status: 'pending'; intervalSec: number }
   | { status: 'connected'; vehiclesSynced: number; syncWarning?: string };
 
+export type HyundaiBrand = 'hyundai' | 'kia' | 'genesis';
+
+export interface HyundaiBrandStatus {
+  brand: HyundaiBrand;
+  connected: boolean;
+  /** The carmaker no longer accepts the stored key. */
+  keyRejected: boolean;
+  vehicleCount: number;
+}
+
+export interface HyundaiOnboardingStatus {
+  readOnly: boolean;
+  /** Minutes between checks when one car is connected. */
+  checkIntervalMin: number;
+  /** Always lists all three brands. */
+  brands: HyundaiBrandStatus[];
+}
+
+export interface HyundaiSyncResponse {
+  ok: boolean;
+  vehiclesSynced: number;
+  syncWarning?: string;
+}
+
 export interface TeslaOAuthCallbackParams {
   code?: string;
   state?: string;
@@ -989,5 +1013,6 @@ export type NavTab =
   | 'onboarding'
   | 'volvo-onboarding'
   | 'bmw-onboarding'
+  | 'hyundai-onboarding'
   | 'ai-setup'
   | 'settings';
