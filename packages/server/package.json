@@ -15,6 +15,7 @@
     "@opentelematics/core": "*",
     "@opentelematics/mcp": "*",
     "@opentelematics/provider-bmw": "*",
+    "@opentelematics/provider-hyundai": "*",
     "@opentelematics/provider-simulator": "*",
     "@opentelematics/provider-tesla": "*",
     "@opentelematics/provider-volvo": "*",

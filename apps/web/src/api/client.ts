@@ -54,6 +54,9 @@ import type {
   BmwOnboardingStatus,
   BmwSignIn,
   BmwSignInProgress,
+  HyundaiBrand,
+  HyundaiOnboardingStatus,
+  HyundaiSyncResponse,
   VolvoOAuthCompleteResponse,
   TelegramChat,
   VolvoOnboardingStatus,
@@ -457,6 +460,22 @@ export const api = {
       '/api/onboarding/bmw/import-charges',
       { method: 'POST' },
     ),
+
+  // Read-only Hyundai, Kia and Genesis setup
+  getHyundaiOnboardingStatus: () =>
+    request<HyundaiOnboardingStatus>('/api/onboarding/hyundai/status'),
+
+  connectHyundai: (brand: HyundaiBrand, clientId: string, clientSecret: string) =>
+    request<HyundaiSyncResponse>('/api/onboarding/hyundai/connect', {
+      method: 'POST',
+      body: { brand, clientId, clientSecret },
+    }),
+
+  syncHyundaiVehicles: (brand: HyundaiBrand) =>
+    request<HyundaiSyncResponse>('/api/onboarding/hyundai/sync', {
+      method: 'POST',
+      body: { brand },
+    }),
 
   // Demo Mode Simulation Controls
   triggerDemoAction: (vehicleId: string, action: DemoAction, seconds?: number) =>

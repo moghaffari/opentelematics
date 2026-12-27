@@ -82,6 +82,7 @@ import {
   buildVolvoAuthorizeUrl,
   exchangeVolvoCode,
 } from '@opentelematics/provider-volvo';
+import { HyundaiApiError, HyundaiNoDataError } from '@opentelematics/provider-hyundai';
 import { formatChargesCsv, formatDrivesCsv, formatTaxReportCsv } from './csv.js';
 import { seedDemoData } from './demo-seed.js';
 import { EventHub } from './events.js';
@@ -152,7 +153,9 @@ import {
   type StoredVolvoCredentialPayload,
 } from './volvo-loader.js';
 import { BmwLimitError, BmwSignInExpiredError } from './bmw-loader.js';
-import { registerBmwRoutes } from './bmw-routes.js';
+import { registerBmwRoutes, type BmwRouteTools } from './bmw-routes.js';
+import { HyundaiKeyRejectedError } from './hyundai-loader.js';
+import { registerHyundaiRoutes } from './hyundai-routes.js';
 import { passkeySite, registerPasskeyRoutes } from './passkey-routes.js';
 import type { AppEnv, AuthUserView, ServerDeps } from './types.js';
 
@@ -2520,12 +2523,14 @@ function validateOnboardingRedirectUri(
     }
   });
 
-  registerBmwRoutes(app, deps, {
+  const setupTools: BmwRouteTools = {
     ownerOnly: requireAuthorized(['owner']),
     recordAudit,
     fetchImpl,
     nowFn,
-  });
+  };
+  registerBmwRoutes(app, deps, setupTools);
+  registerHyundaiRoutes(app, deps, setupTools);
 
   // ---------------------------------------------------------------------------
   // Vehicles (Strictly Read-Only)
@@ -2719,7 +2724,14 @@ function validateOnboardingRedirectUri(
       return c.json(await pollVehicleOnce(resolvedDeps, vehicle, { source: 'manual' }));
     } catch (err) {
       // Such as a used-up limit or an ended sign-in, which only the owner can act on
-      if (!(err instanceof BmwSignInExpiredError || err instanceof BmwLimitError)) throw err;
+      const forOwner = [
+        BmwSignInExpiredError,
+        BmwLimitError,
+        HyundaiKeyRejectedError,
+        HyundaiNoDataError,
+        HyundaiApiError,
+      ];
+      if (!(err instanceof Error) || !forOwner.some((type) => err instanceof type)) throw err;
       return c.json({ error: 'UPDATE_FAILED', message: err.message }, 409);
     }
   });

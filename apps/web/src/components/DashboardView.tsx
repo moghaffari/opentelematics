@@ -596,7 +596,7 @@ export function DashboardView({
 
             <div className="flex items-baseline gap-2">
               <span className="text-2xl font-bold text-zinc-100">
-                {snap?.charging?.powerKw != null ? `${formatNumber(snap.charging.powerKw, 1)} kW` : '0.0 kW'}
+                {snap?.charging?.powerKw != null ? `${formatNumber(snap.charging.powerKw, 1)} kW` : snap?.charging?.state === 'charging' ? '—' : '0.0 kW'}
               </span>
               {snap?.charging?.fastChargerPresent && (
                 <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300">

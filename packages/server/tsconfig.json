@@ -12,6 +12,7 @@
     { "path": "../provider-tesla" },
     { "path": "../provider-volvo" },
     { "path": "../provider-bmw" },
+    { "path": "../provider-hyundai" },
     { "path": "../provider-simulator" }
   ],
   "include": ["src/**/*.ts"],

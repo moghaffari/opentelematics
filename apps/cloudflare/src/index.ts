@@ -21,6 +21,7 @@ import {
   loadPrivacyConfig,
   loadTeslaProviderFromStorage,
   loadBmwProviderFromStorage,
+  loadHyundaiProvidersFromStorage,
   loadVolvoProviderFromStorage,
   isDisabledDemoUser,
   EventHub,
@@ -172,9 +173,15 @@ interface ProviderLoadFlags {
   loadTesla?: boolean;
   loadVolvo?: boolean;
   loadBmw?: boolean;
+  loadHyundai?: boolean;
 }
 
-const ALL_PROVIDERS: ProviderLoadFlags = { loadTesla: true, loadVolvo: true, loadBmw: true };
+const ALL_PROVIDERS: ProviderLoadFlags = {
+  loadTesla: true,
+  loadVolvo: true,
+  loadBmw: true,
+  loadHyundai: true,
+};
 
 function getProviderLoadFlags(pathname: string): ProviderLoadFlags {
   if (/^\/api\/vehicles\/[^/]+\/poll$/.test(pathname) || pathname === '/api/budget' || pathname.startsWith('/api/polling')) {
@@ -184,6 +191,7 @@ function getProviderLoadFlags(pathname: string): ProviderLoadFlags {
     loadTesla: pathname.startsWith('/api/onboarding/tesla/'),
     loadVolvo: pathname.startsWith('/api/onboarding/volvo/'),
     loadBmw: pathname.startsWith('/api/onboarding/bmw/'),
+    loadHyundai: pathname.startsWith('/api/onboarding/hyundai/'),
   };
 }
 
@@ -259,6 +267,16 @@ async function buildDeps(
       }
     } catch (err) {
       console.warn('[opentelematics] Failed to load stored BMW provider:', errorForLog(err));
+    }
+  }
+
+  if (opts.loadHyundai) {
+    try {
+      for (const provider of await loadHyundaiProvidersFromStorage(storage, encryptionKey)) {
+        providers.register(provider);
+      }
+    } catch (err) {
+      console.warn('[opentelematics] Failed to load stored Hyundai/Kia providers:', errorForLog(err));
     }
   }
 

@@ -28,6 +28,7 @@ export {
 } from './portability.js';
 export { isDisabledDemoUser } from './demo-user.js';
 export { loadBmwProviderFromStorage, syncBmwVehicles } from './bmw-loader.js';
+export { loadHyundaiProvidersFromStorage } from './hyundai-loader.js';
 export { runScheduledDigest } from './digests.js';
 export { seedDemoData } from './demo-seed.js';
 export { computeTaxReport } from './tax-report.js';

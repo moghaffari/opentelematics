@@ -7,6 +7,7 @@
     { "path": "./packages/provider-smartcar" },
     { "path": "./packages/provider-volvo" },
     { "path": "./packages/provider-bmw" },
+    { "path": "./packages/provider-hyundai" },
     { "path": "./packages/provider-simulator" },
     { "path": "./packages/provider-conformance" },
     { "path": "./packages/mcp" },

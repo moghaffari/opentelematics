@@ -196,7 +196,7 @@ export function PollingSettings({ vehicle, monthlyHardCapUsd, onSaved }: Polling
 
       {car?.dailyRequestLimit ? (
         <p className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 text-xs text-zinc-300">
-          The maker allows {car.dailyRequestLimit} requests a day for your account, so this car is
+          Checks for this maker are limited to {car.dailyRequestLimit} a day, so this car is
           checked about every {formatInterval(Math.round(car.config.parkedCheckIntervalSec / 60) * 60)}.
           This cannot be changed.
         </p>

@@ -544,9 +544,12 @@ export class VehicleStateMachine {
     const startSoc = before.battery?.soc ?? null;
     const endSoc = snapshot.battery?.soc ?? null;
     const capacityKwh = snapshot.battery?.capacityKwh ?? this.machine.nominalBatteryCapacityKwh;
+    // A battery level from before the drive says nothing about it
+    const outdated =
+      before.extensions?.batteryOutdated === true || snapshot.extensions?.batteryOutdated === true;
     // A charge in the same gap hides how much the drive itself used
     const energyUsedKwh =
-      startSoc !== null && endSoc !== null && capacityKwh && socGain <= 0 && !wasCharging
+      !outdated && startSoc !== null && endSoc !== null && capacityKwh && socGain <= 0 && !wasCharging
         ? Number((((startSoc - endSoc) / 100) * capacityKwh).toFixed(3))
         : null;
 
