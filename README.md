@@ -14,7 +14,7 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
 | Brand | Connects through | Status |
 |---|---|---|
 | **Tesla** | Tesla Fleet API | Working |
-| **Volvo** | Connected Vehicle and Energy APIs | Connected: battery, charging, doors and tyres, no location |
+| **Volvo** | Connected Vehicle and Energy APIs | Connected: battery, charging, mileage, doors and tyres, no location |
 | **BMW, MINI** | BMW CarData | Early: live values worked on one real car, past charges not confirmed yet. See [docs/BMW.md](./docs/BMW.md) |
 | **Hyundai, Kia, Genesis** | Vehicle Data API (Bluelink, Kia Connect, Genesis Connected Services), Europe only | New: **not yet tested with a real car**. See [docs/HYUNDAI.md](./docs/HYUNDAI.md) |
 
