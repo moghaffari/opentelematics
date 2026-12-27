@@ -23,7 +23,7 @@ describe('Telegram settings', () => {
 describe('TelegramNotifier', () => {
   const payload = { title: 'Low <Battery>', body: 'My_Car: 15% & falling', severity: 'warning' as const };
 
-  it('sends the title and text unformatted to the chat', async () => {
+  it('sends an icon, a bold title and the text to the chat', async () => {
     const fetchImpl = reply({ ok: true });
     await new TelegramNotifier({ botToken: TOKEN, chatId: '42', fetchImpl }).send(payload);
     const [url, init] = fetchImpl.mock.calls[0]!;
@@ -32,8 +32,23 @@ describe('TelegramNotifier', () => {
     // No parse_mode: a car name with "_" or "<" must not break or format the message
     expect(JSON.parse(String(init?.body))).toEqual({
       chat_id: '42',
-      text: 'Low <Battery>\nMy_Car: 15% & falling',
+      text: '⚠️ Low <Battery>\nMy_Car: 15% & falling',
+      entities: [{ type: 'bold', offset: 3, length: 13 }],
     });
+  });
+
+  it.each([
+    ['low_soc', '🪫'],
+    ['charge_complete', '🔋'],
+    ['charge_stopped', '🔌'],
+    ['telemetry_digest', '📊'],
+    ['something_new', '⚠️'],
+  ])('marks %s with %s and bolds exactly the title', async (code, icon) => {
+    const fetchImpl = reply({ ok: true });
+    await new TelegramNotifier({ botToken: TOKEN, chatId: '42', fetchImpl }).send({ ...payload, code });
+    const { text, entities } = JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body));
+    expect(text.startsWith(`${icon} `)).toBe(true);
+    expect(text.substr(entities[0].offset, entities[0].length)).toBe('Low <Battery>');
   });
 
   it("shortens a text over Telegram's limit", async () => {

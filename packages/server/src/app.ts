@@ -3848,6 +3848,14 @@ function validateOnboardingRedirectUri(
         typeof body.notifySoftwareUpdate === 'boolean'
           ? body.notifySoftwareUpdate
           : current.notifySoftwareUpdate,
+      notifyChargeComplete:
+        typeof body.notifyChargeComplete === 'boolean'
+          ? body.notifyChargeComplete
+          : current.notifyChargeComplete,
+      notifyChargeStopped:
+        typeof body.notifyChargeStopped === 'boolean'
+          ? body.notifyChargeStopped
+          : current.notifyChargeStopped,
       webhookUrl: body.webhookUrl !== undefined ? body.webhookUrl || undefined : current.webhookUrl,
       ntfyUrl: body.ntfyUrl !== undefined ? body.ntfyUrl || undefined : current.ntfyUrl,
       ntfyTopic: body.ntfyTopic !== undefined ? body.ntfyTopic || undefined : current.ntfyTopic,

@@ -33,6 +33,8 @@ export function AlertsView({ onAlertsChanged }: AlertsViewProps) {
     notifyUnlockedParked: true,
     notifyClosureOpen: true,
     notifySoftwareUpdate: true,
+    notifyChargeComplete: true,
+    notifyChargeStopped: true,
     webhookUrl: '',
     ntfyUrl: 'https://ntfy.sh',
     ntfyTopic: '',
@@ -113,6 +115,8 @@ export function AlertsView({ onAlertsChanged }: AlertsViewProps) {
         notifyUnlockedParked: config.notifyUnlockedParked,
         notifyClosureOpen: config.notifyClosureOpen,
         notifySoftwareUpdate: config.notifySoftwareUpdate,
+        notifyChargeComplete: config.notifyChargeComplete,
+        notifyChargeStopped: config.notifyChargeStopped,
         webhookUrl: config.webhookUrl?.trim() || '',
         ntfyUrl: config.ntfyUrl?.trim() || '',
         ntfyTopic: config.ntfyTopic?.trim() || '',
@@ -396,6 +400,28 @@ export function AlertsView({ onAlertsChanged }: AlertsViewProps) {
                   checked={config.notifySoftwareUpdate}
                   onChange={(e) =>
                     setConfig((c) => ({ ...c, notifySoftwareUpdate: e.target.checked }))
+                  }
+                  className="accent-emerald-500"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 text-xs text-zinc-300 cursor-pointer">
+                <span>Notify when charging is complete</span>
+                <input
+                  type="checkbox"
+                  checked={config.notifyChargeComplete}
+                  onChange={(e) =>
+                    setConfig((c) => ({ ...c, notifyChargeComplete: e.target.checked }))
+                  }
+                  className="accent-emerald-500"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 text-xs text-zinc-300 cursor-pointer">
+                <span>Notify if charging stops before the limit</span>
+                <input
+                  type="checkbox"
+                  checked={config.notifyChargeStopped}
+                  onChange={(e) =>
+                    setConfig((c) => ({ ...c, notifyChargeStopped: e.target.checked }))
                   }
                   className="accent-emerald-500"
                 />

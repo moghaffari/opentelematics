@@ -94,6 +94,9 @@ const RENOTIFY_GAP_MS: Partial<Record<AlertRecord['type'], number>> = {
   low_soc: 12 * 60 * 60_000,
   tpms_low: 12 * 60 * 60_000,
   budget_warning: 24 * 60 * 60_000,
+  // Solar and load-balanced chargers stop and start often
+  charge_complete: 60 * 60_000,
+  charge_stopped: 60 * 60_000,
 };
 const DEFAULT_RENOTIFY_GAP_MS = 10 * 60_000;
 
@@ -104,6 +107,16 @@ interface SentAlert {
   parts: string[];
 }
 type SentByChannel = Partial<Record<ChannelId, Partial<Record<AlertRecord['type'], SentAlert>>>>;
+
+/** Alerts that happen once. Unlike a lasting condition, the next poll does not raise them again. */
+const ONE_TIME_ALERTS: ReadonlySet<AlertRecord['type']> = new Set(['charge_complete', 'charge_stopped']);
+/** How long an undelivered one-time alert is retried; after that it is old news. */
+const RETRY_ONE_TIME_MS = 6 * 60 * 60_000;
+
+interface NotifiedState extends SentByChannel {
+  /** One-time alerts that still have to reach at least one channel. */
+  pending?: AlertRecord[];
+}
 
 function affectedParts(alert: AlertRecord): string[] {
   try {
@@ -129,12 +142,12 @@ function isDue(alert: AlertRecord, last: SentAlert | undefined, now: number): bo
 /**
  * Pushes alerts for one vehicle. Rules run on every snapshot, so a lasting condition yields an
  * alert each poll: each channel gets it only when it is new, gets worse, affects another part,
- * or is due a daily reminder. `activeAlerts` must hold every alert of the latest snapshot.
+ * or is due a daily reminder. `currentAlerts` must hold every alert of the latest snapshot.
  */
 export async function notifyVehicleAlerts(
   deps: NotifyDeps,
   vehicle: { id: string; displayName: string },
-  activeAlerts: readonly AlertRecord[],
+  currentAlerts: readonly AlertRecord[],
   config: AlertConfig,
   now: number,
 ): Promise<void> {
@@ -143,15 +156,21 @@ export async function notifyVehicleAlerts(
 
   const key = `alerts.notified.${vehicle.id}`;
   const stored = await deps.storage.getSetting(key);
-  let previous: SentByChannel = {};
+  let previous: NotifiedState = {};
   try {
-    previous = stored ? ((JSON.parse(stored.valueJson) as SentByChannel | null) ?? {}) : {};
+    previous = stored ? ((JSON.parse(stored.valueJson) as NotifiedState | null) ?? {}) : {};
   } catch {
     // Corrupt state: treat everything as new
   }
 
+  const currentTypes = new Set(currentAlerts.map((a) => a.type));
+  const retries = (previous.pending ?? []).filter(
+    (a) => !currentTypes.has(a.type) && now - a.createdAt < RETRY_ONE_TIME_MS,
+  );
+  const activeAlerts = [...currentAlerts, ...retries];
   const activeTypes = new Set(activeAlerts.map((a) => a.type));
-  const next: SentByChannel = {};
+  const pending: AlertRecord[] = [];
+  const next: NotifiedState = {};
   for (const channel of channels) {
     const entries = Object.entries(previous[channel] ?? {}) as Array<
       [AlertRecord['type'], SentAlert]
@@ -188,7 +207,11 @@ export async function notifyVehicleAlerts(
         parts: affectedParts(alert),
       };
     }
+    if (ONE_TIME_ALERTS.has(alert.type) && due.some((channel) => !delivered.includes(channel))) {
+      pending.push(alert);
+    }
   }
+  if (pending.length > 0) next.pending = pending;
 
   const nextJson = JSON.stringify(next);
   if (nextJson !== stored?.valueJson) {

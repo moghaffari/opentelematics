@@ -1,11 +1,13 @@
 import type { NotificationPayload, Notifier } from '../ports/storage.js';
 import { validateOutboundUrl } from '../security/url-validator.js';
+import { notificationIcon } from './notification-icons.js';
 import type {
   AlertConfig,
   AlertRecord,
   AlertSeverity,
   BudgetStatus,
   CanonicalSnapshot,
+  ChargeSession,
   VehicleState,
 } from '../types/canonical.js';
 
@@ -15,6 +17,8 @@ export const DEFAULT_ALERT_CONFIG: AlertConfig = {
   notifyUnlockedParked: true,
   notifyClosureOpen: true,
   notifySoftwareUpdate: true,
+  notifyChargeComplete: true,
+  notifyChargeStopped: true,
 };
 
 export interface EvaluateSnapshotAlertsInput {
@@ -165,6 +169,68 @@ export function evaluateSnapshotAlerts(input: EvaluateSnapshotAlertsInput): Aler
   return alerts;
 }
 
+/** Plugged-in cars regularly top up by a percent or so; that is not worth a message. */
+const MIN_REPORTED_GAIN_PCT = 2;
+const MIN_REPORTED_ENERGY_KWH = 1;
+
+/**
+ * Alert for a charge that just ended, judged by the snapshot that ended it. Returns null when
+ * the owner already knows (unplugged, driving off) or the car doesn't say why it ended.
+ */
+export function evaluateChargeAlert(input: {
+  vehicleId: string;
+  session: ChargeSession;
+  snapshot: CanonicalSnapshot;
+  state: VehicleState;
+  config?: Partial<AlertConfig>;
+  nowMs: number;
+  idGenerator?: () => string;
+}): AlertRecord | null {
+  const { session, snapshot } = input;
+  const config: AlertConfig = { ...DEFAULT_ALERT_CONFIG, ...input.config };
+  const charging = snapshot.charging?.state;
+  const soc = snapshot.battery?.soc;
+  if (input.state !== 'parked' || soc == null || !charging || charging === 'disconnected') return null;
+
+  const limit = snapshot.charging?.chargeLimitSoc;
+  const gain = soc - (session.startSoc ?? soc);
+  const record = (type: AlertRecord['type'], severity: AlertSeverity, title: string, message: string) => ({
+    id: (input.idGenerator ?? defaultId)(),
+    vehicleId: input.vehicleId,
+    type,
+    severity,
+    title,
+    message,
+    acknowledged: false,
+    acknowledgedAt: null,
+    metadataJson: JSON.stringify({ chargeSessionId: session.id, soc, limit: limit ?? null }),
+    createdAt: input.nowMs,
+  });
+
+  if (charging === 'complete' || (limit != null && soc >= limit - 1)) {
+    const worthReporting =
+      gain >= MIN_REPORTED_GAIN_PCT ||
+      (session.maxPowerKw > 0 && session.energyAddedKwh >= MIN_REPORTED_ENERGY_KWH);
+    if (!config.notifyChargeComplete || !worthReporting) return null;
+    const energy =
+      session.energyAddedKwh > 0 ? `, ${Number(session.energyAddedKwh.toFixed(1))} kWh added` : '';
+    return record('charge_complete', 'info', 'Charging Complete', `Battery is at ${soc}%${energy}.`);
+  }
+
+  if (charging !== 'stopped' && charging !== 'no_power') return null;
+  // A car waiting for its scheduled charge can report "starting" and then "stopped"
+  const didCharge = session.maxPowerKw > 0 || gain >= 1;
+  if (!config.notifyChargeStopped || !didCharge) return null;
+  const reason = charging === 'no_power' ? 'The charger has no power. ' : '';
+  const below = limit != null ? `, below the ${limit}% limit` : '';
+  return record(
+    'charge_stopped',
+    'warning',
+    'Charging Stopped',
+    `${reason}Charging stopped at ${soc}%${below}.`,
+  );
+}
+
 /** Budget alerts need no snapshot: once the cap is reached, no further snapshots are fetched. */
 export function evaluateBudgetAlert(input: {
   vehicleId: string;
@@ -310,7 +376,7 @@ export class NtfyNotifier implements Notifier {
     const headers: Record<string, string> = {
       Title: payload.title,
       Priority: severityToNtfyPriority(payload.severity),
-      Tags: payload.code ? `car,${payload.code}` : 'car',
+      Tags: notificationIcon(payload).ntfyTag,
     };
     if (this.token) {
       headers.Authorization = `Bearer ${this.token}`;
