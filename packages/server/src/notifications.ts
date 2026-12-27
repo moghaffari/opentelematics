@@ -1,6 +1,8 @@
 import {
   NtfyNotifier,
+  TelegramNotifier,
   WebhookNotifier,
+  decryptAesGcm,
   type AlertConfig,
   type AlertRecord,
   type AlertSeverity,
@@ -14,14 +16,17 @@ export const NTFY_TOPIC_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /** A condition that stays active is re-sent at most this often. */
 export const ALERT_REMINDER_MS = 24 * 60 * 60_000;
 
-type NotifyDeps = Pick<ServerDeps, 'storage'> & Partial<Pick<ServerDeps, 'demoMode' | 'fetchImpl'>>;
+type DeliveryDeps = Pick<ServerDeps, 'encryptionKey'> &
+  Partial<Pick<ServerDeps, 'demoMode' | 'fetchImpl'>>;
+type NotifyDeps = Pick<ServerDeps, 'storage'> & DeliveryDeps;
 
-type ChannelId = 'webhook' | 'ntfy';
+type ChannelId = 'webhook' | 'ntfy' | 'telegram';
 
-function configuredChannels(config: AlertConfig): ChannelId[] {
+export function configuredChannels(config: AlertConfig): ChannelId[] {
   const channels: ChannelId[] = [];
   if (config.webhookUrl) channels.push('webhook');
   if (config.ntfyTopic && NTFY_TOPIC_RE.test(config.ntfyTopic)) channels.push('ntfy');
+  if (config.telegramBotTokenEncrypted && config.telegramChatId) channels.push('telegram');
   return channels;
 }
 
@@ -35,7 +40,7 @@ export function hasNotificationChannel(config: AlertConfig): boolean {
  * makes outbound requests ([HIGH-01]).
  */
 export async function deliverNotification(
-  deps: Partial<Pick<ServerDeps, 'demoMode' | 'fetchImpl'>>,
+  deps: DeliveryDeps,
   config: AlertConfig,
   payload: NotificationPayload,
   only?: readonly ChannelId[],
@@ -44,20 +49,30 @@ export async function deliverNotification(
   const { fetchImpl } = deps;
 
   // Notifier constructors validate the outbound URL and may throw
-  const create = (channel: ChannelId): Notifier =>
-    channel === 'webhook'
-      ? new WebhookNotifier({ url: config.webhookUrl!, fetchImpl })
-      : new NtfyNotifier({ baseUrl: config.ntfyUrl, topic: config.ntfyTopic!, fetchImpl });
+  const create = async (channel: ChannelId): Promise<Notifier> => {
+    switch (channel) {
+      case 'webhook':
+        return new WebhookNotifier({ url: config.webhookUrl!, fetchImpl });
+      case 'ntfy':
+        return new NtfyNotifier({ baseUrl: config.ntfyUrl, topic: config.ntfyTopic!, fetchImpl });
+      case 'telegram':
+        return new TelegramNotifier({
+          botToken: await decryptAesGcm(config.telegramBotTokenEncrypted!, deps.encryptionKey),
+          chatId: config.telegramChatId!,
+          fetchImpl,
+        });
+    }
+  };
 
   const results = await Promise.all(
     configuredChannels(config)
       .filter((channel) => !only || only.includes(channel))
       .map(async (channel) => {
         try {
-          await create(channel).send(payload);
+          await (await create(channel)).send(payload);
           return channel;
         } catch (err) {
-          // Log no message text: it could hold the URL or topic, which can be secrets
+          // Log no message text: it could hold the URL, topic or token, which can be secrets
           console.warn(
             `[opentelematics] ${channel} notification failed:`,
             err instanceof Error ? err.name : 'unknown error',

@@ -649,6 +649,14 @@ export interface AlertConfig {
   webhookUrl?: string;
   ntfyUrl?: string;
   ntfyTopic?: string;
+  telegramBotTokenSet?: boolean;
+  telegramChatId?: string;
+}
+
+export interface TelegramChat {
+  id: string;
+  name: string;
+  type: string;
 }
 
 export interface AuditLogEntry {

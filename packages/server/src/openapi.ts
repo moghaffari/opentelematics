@@ -358,9 +358,18 @@ export const OPENAPI_SPEC = {
         responses: { '200': { description: 'Updated AlertConfig' } },
       },
     },
+    '/api/alerts/telegram/chats': {
+      post: {
+        summary: 'List chats that wrote to the Telegram bot, to find a chat ID (owner)',
+        responses: {
+          '200': { description: 'Chats with id, name and type' },
+          '400': { description: 'No valid bot token, or Telegram refused it' },
+        },
+      },
+    },
     '/api/alerts/test': {
       post: {
-        summary: 'Send a test alert to configured Webhook/ntfy notifiers (owner)',
+        summary: 'Send a test alert to the configured webhook, ntfy and Telegram channels (owner)',
         responses: { '200': { description: 'Test alert delivery status' } },
       },
     },

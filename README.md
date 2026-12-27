@@ -23,8 +23,8 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
   - Live **Server-Sent Events (`/api/events/stream`)** with sidebar connection indicator and instant snapshot/alert updates, also from scheduled checks. On Cloudflare, use the WebSocket `/api/events/ws` instead; the SSE address answers `410` there.
   - Interactive SVG **Drive Telemetry Charts** (Speed, Elevation, SoC) and **DC/AC Charge Curve Charts** (kW vs. SoC), plus **Battery Health & Vampire Drain** analytics (`HealthView`).
   - **OpenStreetMap Geofence Circles** with automatic electricity tariff pricing (`PlacesView`). *(Address lookup via Nominatim is planned; the library code is not yet connected.)*
-  - Rule-based **Alerts** with Webhook & `ntfy` notifications (`AlertsView`).
-  - **Personal Access Tokens (`ot_pat_*`)** for read-only REST integrations + machine-readable **OpenAPI 3.1 (`/api/openapi.json`, 47 paths)**.
+  - Rule-based **Alerts** with Webhook, `ntfy` & Telegram notifications (`AlertsView`).
+  - **Personal Access Tokens (`ot_pat_*`)** for read-only REST integrations + machine-readable **OpenAPI 3.1 (`/api/openapi.json`, 55 paths)**.
   - **Location Privacy & Retention** (pause GPS logging, prune old raw coordinates), **GPX 1.1** drive exports, full **JSON backups**, **CSV importer**, and persistent **Security Audit Log** (`SettingsView`).
 - **v2 Features (Tax Automation, Analytics, TCO, Privacy Share Links & Digests):**
   - **Vehicle Customization & Accurate Silhouettes:** Custom vehicle names, paint color picker, and 7 pixel-accurate paintable Tesla model silhouettes (`VehicleIcon`).
@@ -32,7 +32,7 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
   - **Advanced Trip Analytics:** Multi-leg Road-Trip grouping, Weather × Speed efficiency matrix, and Sentry Mode cost breakdown (`HealthView`).
   - **Maintenance Tracker, TCO & Printable PDF Tax Report:** Odometer & calendar service reminders, maintenance log, EV-vs-ICE gas savings / cost-per-km TCO (`MaintenanceView`), and one-click print/PDF tax export (`TaxReportView`).
   - **Expiring "On My Way" Share Links & Year in Review:** Expiring live links that hide the position near your saved places (add your home under Places first; otherwise it is not hidden) (`PublicShareView`), plus annual driving stats & Leaflet canvas heatmap (`YearReviewView`).
-  - **Weekly/Monthly Digests & Solar Charging Correlation:** Scheduled/on-demand telemetry digests via Webhook/`ntfy` (`AlertsView`) and per-session `Solar Share %` tracking (`ChargesView`).
+  - **Weekly/Monthly Digests & Solar Charging Correlation:** Scheduled/on-demand telemetry digests via Webhook, `ntfy` or Telegram (`AlertsView`) and per-session `Solar Share %` tracking (`ChargesView`).
 - **AI Assistants over MCP:** Ask Claude, Gemini or a local model (LM Studio, Open WebUI) about your drives, charging, battery and spending through a read-only MCP endpoint (`/api/mcp`). AI answers never contain VINs or IDs, show place names instead of coordinates, and share notes, receipts, locations or exact times only when you switch them on per token (see [docs/MCP.md](./docs/MCP.md)).
 - **Built-In Simulator Demo (`DEMO_MODE=true`):** Try the full multi-brand UI (Tesla Model Y + Volvo EX40) with deterministic drives, charges, and tax reports—no car or API key needed.
 
@@ -108,6 +108,7 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │   │   │   ├── engine/geofence.ts         # Haversine geofence & electricity tariff matching
 │   │   │   ├── engine/geocoder.ts         # Nominatim reverse geocoder (library only, not yet connected)
 │   │   │   ├── engine/alerts.ts           # Rule-based alerts evaluator + Webhook / ntfy notifiers
+│   │   │   ├── engine/telegram.ts         # Telegram notifier + chat finder
 │   │   │   ├── security/crypto.ts         # Web Crypto AES-256-GCM, PBKDF2-SHA256 & HMAC-SHA256 JWTs
 │   │   │   ├── security/totp.ts           # Pure Web Crypto RFC 6238 TOTP & hashed recovery codes
 │   │   │   └── security/identity-provider.ts # Pluggable IdentityProvider (Google, GitHub, OIDC/SAML hook)
@@ -158,7 +159,7 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │       │   ├── app.ts                     # Default-deny auth/MFA/PAT/RBAC middleware & all /api/* routes
 │       │   ├── passkey-routes.ts          # Passkey (WebAuthn) sign-in and management
 │       │   ├── events.ts                  # Live SSE event bus (/api/events/stream)
-│       │   ├── openapi.ts                 # Machine-readable OpenAPI 3.1 spec (/api/openapi.json, 47 paths)
+│       │   ├── openapi.ts                 # Machine-readable OpenAPI 3.1 spec (/api/openapi.json, 55 paths)
 │       │   ├── poller.ts                  # Sleep-aware polling orchestrator & Cost Governor enforcement
 │       │   ├── tax-report.ts              # Business trip energy cost matching engine
 │       │   ├── csv.ts                     # Drives, charges & tax report CSV exporters
@@ -186,7 +187,7 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │   │           ├── TaxReportView.tsx      # Weighted €/kWh business trip tax cost report & CSV export
 │   │           ├── HealthView.tsx         # Battery capacity/degradation & vampire drain SVG charts
 │   │           ├── PlacesView.tsx         # OpenStreetMap geofence circles & electricity tariff manager
-│   │           ├── AlertsView.tsx         # Alert rules, event feed, unread badge & Webhook/ntfy config
+│   │           ├── AlertsView.tsx         # Alert rules, event feed, unread badge & Webhook/ntfy/Telegram config
 │   │           ├── SettingsView.tsx       # PATs/OpenAPI 3.1, Location Privacy/Retention, JSON/CSV & Audit Log
 │   │           ├── BudgetView.tsx         # API Cost Governor dashboard, forecast & polling profiles
 │   │           └── TeslaOnboardingView.tsx# Step-by-step read-only Tesla Fleet API setup wizard

@@ -7,7 +7,7 @@ export const DIGEST_CONFIG_SETTING_KEY = 'digests.config';
 const DAY_MS = 86_400_000;
 const FAILED_SEND_RETRY_MS = 60 * 60_000;
 
-type DigestDeps = Pick<ServerDeps, 'storage' | 'demoMode' | 'fetchImpl'>;
+type DigestDeps = Pick<ServerDeps, 'storage' | 'encryptionKey' | 'demoMode' | 'fetchImpl'>;
 
 export async function loadDigestConfig(deps: Pick<ServerDeps, 'storage'>): Promise<DigestConfig> {
   const fallback: DigestConfig = { enabled: false, cadence: 'weekly', lastSentAt: null };
