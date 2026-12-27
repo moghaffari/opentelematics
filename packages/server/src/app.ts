@@ -55,6 +55,10 @@ import {
   type TouSlot,
   type User,
   type UserRole,
+  TelegramSetupError,
+  isTelegramBotToken,
+  isTelegramChatId,
+  listTelegramChats,
 } from '@opentelematics/core';
 import { SimulatorProvider } from '@opentelematics/provider-simulator';
 import {
@@ -91,7 +95,7 @@ import {
   markDigestSent,
   sendDigest,
 } from './digests.js';
-import { NTFY_TOPIC_RE, deliverNotification } from './notifications.js';
+import { NTFY_TOPIC_RE, configuredChannels, deliverNotification } from './notifications.js';
 import { loadPollSchedule, savePollSchedule } from './poll-schedule.js';
 import {
   POLLING_PRESET_IDS,
@@ -3750,13 +3754,20 @@ function validateOnboardingRedirectUri(
   // Alerts & Notifiers
   // ---------------------------------------------------------------------------
 
+  /** The bot token stays on the server; the browser only learns whether one is saved. */
+  const publicAlertConfig = ({ telegramBotTokenEncrypted, ...config }: AlertConfig) => ({
+    ...config,
+    telegramBotTokenSet: Boolean(telegramBotTokenEncrypted),
+  });
+
   app.get('/api/alerts/config', requireAuthorized(['owner']), async (c) => {
-    const config = await loadAlertConfig(resolvedDeps);
-    return c.json({ config });
+    return c.json({ config: publicAlertConfig(await loadAlertConfig(resolvedDeps)) });
   });
 
   app.patch('/api/alerts/config', requireAuthorized(['owner']), async (c) => {
-    const body = (await c.req.json().catch(() => null)) as Partial<AlertConfig> | null;
+    const body = (await c.req.json().catch(() => null)) as
+      | (Partial<AlertConfig> & { telegramBotToken?: string | null })
+      | null;
     if (!body) {
       return c.json({ error: 'INVALID_BODY', message: 'JSON body required' }, 400);
     }
@@ -3794,6 +3805,25 @@ function validateOnboardingRedirectUri(
       }
     }
 
+    if (body.telegramBotToken && !isTelegramBotToken(String(body.telegramBotToken))) {
+      return c.json(
+        {
+          error: 'INVALID_TELEGRAM_TOKEN',
+          message: 'This is not a Telegram bot token. Copy the whole token from @BotFather.',
+        },
+        400,
+      );
+    }
+    if (body.telegramChatId && !isTelegramChatId(String(body.telegramChatId))) {
+      return c.json(
+        {
+          error: 'INVALID_TELEGRAM_CHAT',
+          message: 'The Telegram chat ID must be a number, or the @name of a public channel.',
+        },
+        400,
+      );
+    }
+
     const current = await loadAlertConfig(resolvedDeps);
     const updated: AlertConfig = {
       ...DEFAULT_ALERT_CONFIG,
@@ -3821,12 +3851,52 @@ function validateOnboardingRedirectUri(
       webhookUrl: body.webhookUrl !== undefined ? body.webhookUrl || undefined : current.webhookUrl,
       ntfyUrl: body.ntfyUrl !== undefined ? body.ntfyUrl || undefined : current.ntfyUrl,
       ntfyTopic: body.ntfyTopic !== undefined ? body.ntfyTopic || undefined : current.ntfyTopic,
+      telegramBotTokenEncrypted:
+        body.telegramBotToken === undefined
+          ? current.telegramBotTokenEncrypted
+          : body.telegramBotToken
+            ? await encryptAesGcm(String(body.telegramBotToken), deps.encryptionKey)
+            : undefined,
+      telegramChatId:
+        body.telegramChatId === undefined
+          ? current.telegramChatId
+          : body.telegramChatId
+            ? String(body.telegramChatId)
+            : undefined,
     };
 
     const now = nowFn();
     await deps.storage.setSetting(ALERT_CONFIG_SETTING_KEY, JSON.stringify(updated), now);
     await recordAudit(c, 'alerts.config_update', 'alerts_config', 'Alert thresholds/notifiers updated');
-    return c.json({ config: updated });
+    return c.json({ config: publicAlertConfig(updated) });
+  });
+
+  /** Lists chats that wrote to the bot, so the owner doesn't have to look up a chat number. */
+  app.post('/api/alerts/telegram/chats', requireAuthorized(['owner']), async (c) => {
+    if (resolvedDeps.demoMode) {
+      return c.json({ error: 'DEMO_MODE', message: 'Telegram is not contacted in Demo Mode.' }, 400);
+    }
+    const body = (await c.req.json().catch(() => null)) as { botToken?: string } | null;
+    const saved = (await loadAlertConfig(resolvedDeps)).telegramBotTokenEncrypted;
+    const botToken =
+      body?.botToken || (saved ? await decryptAesGcm(saved, deps.encryptionKey) : '');
+    if (!isTelegramBotToken(String(botToken))) {
+      return c.json(
+        {
+          error: 'INVALID_TELEGRAM_TOKEN',
+          message: 'Enter the bot token from @BotFather first.',
+        },
+        400,
+      );
+    }
+    try {
+      return c.json({ chats: await listTelegramChats(String(botToken), resolvedDeps.fetchImpl) });
+    } catch (err) {
+      // Other errors may contain the address, which holds the token
+      const message =
+        err instanceof TelegramSetupError ? err.message : 'Telegram could not be reached.';
+      return c.json({ error: 'TELEGRAM_FAILED', message }, 400);
+    }
   });
 
   app.post('/api/alerts/test', requireAuthorized(['owner']), async (c) => {
@@ -3855,7 +3925,10 @@ function validateOnboardingRedirectUri(
       code: 'test_alert',
     });
     await recordAudit(c, 'alerts.test', `alert:${alert.id}`, `Delivered: ${delivered.join(',') || 'in-app'}`);
-    return c.json({ ok: true, alert, delivered });
+    const failed = resolvedDeps.demoMode
+      ? []
+      : configuredChannels(config).filter((channel) => !delivered.includes(channel));
+    return c.json({ ok: true, alert, delivered, failed });
   });
 
   app.get('/api/alerts', requireAuthorized(), requirePatScope('read:alerts'), async (c) => {

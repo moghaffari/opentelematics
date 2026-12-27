@@ -439,7 +439,7 @@ async function raiseBudgetPausedAlert(
 }
 
 export async function persistTransition(
-  deps: Pick<ServerDeps, 'storage' | 'realtime' | 'eventHub' | 'demoMode' | 'fetchImpl'>,
+  deps: Pick<ServerDeps, 'storage' | 'encryptionKey' | 'realtime' | 'eventHub' | 'demoMode' | 'fetchImpl'>,
   vehicle: Vehicle,
   snapshot: CanonicalSnapshot | null,
   transition: StateTransitionResult,

@@ -55,6 +55,7 @@ import type {
   BmwSignIn,
   BmwSignInProgress,
   VolvoOAuthCompleteResponse,
+  TelegramChat,
   VolvoOnboardingStatus,
   VolvoSyncResponse,
   YearReviewResponse,
@@ -534,16 +535,23 @@ export const api = {
 
   getAlertConfig: () => request<{ config: AlertConfig }>('/api/alerts/config'),
 
-  updateAlertConfig: (patch: Partial<AlertConfig>) =>
+  updateAlertConfig: (patch: Partial<AlertConfig> & { telegramBotToken?: string | null }) =>
     request<{ config: AlertConfig }>('/api/alerts/config', {
       method: 'PATCH',
       body: patch,
     }),
 
-  sendTestAlert: () =>
-    request<{ ok: boolean; alert: AlertRecord; delivered: string[] }>('/api/alerts/test', {
+  findTelegramChats: (botToken?: string) =>
+    request<{ chats: TelegramChat[] }>('/api/alerts/telegram/chats', {
       method: 'POST',
+      body: { botToken },
     }),
+
+  sendTestAlert: () =>
+    request<{ ok: boolean; alert: AlertRecord; delivered: string[]; failed: string[] }>(
+      '/api/alerts/test',
+      { method: 'POST' },
+    ),
 
   // Data Portability & Audit Logs
   downloadDriveGpx: (driveId: string) =>

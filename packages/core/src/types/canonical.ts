@@ -671,6 +671,9 @@ export interface AlertConfig {
   webhookUrl?: string;
   ntfyUrl?: string;
   ntfyTopic?: string;
+  /** AES-GCM encrypted; never sent to the browser. */
+  telegramBotTokenEncrypted?: string;
+  telegramChatId?: string;
 }
 
 export interface AuditLogEntry {

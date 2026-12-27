@@ -7,6 +7,7 @@ export * from './engine/analytics.js';
 export * from './engine/geofence.js';
 export * from './engine/auto-tagger.js';
 export * from './engine/alerts.js';
+export * from './engine/telegram.js';
 export * from './engine/geocoder.js';
 export * from './engine/trip-analytics.js';
 export * from './engine/tco.js';

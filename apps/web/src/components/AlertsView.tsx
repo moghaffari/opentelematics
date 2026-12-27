@@ -19,6 +19,7 @@ import type {
   TelemetryDigest,
 } from '../types';
 import { formatDateTime } from '../utils/format';
+import { TelegramSettings } from './TelegramSettings';
 
 interface AlertsViewProps {
   onAlertsChanged: () => void;
@@ -35,7 +36,9 @@ export function AlertsView({ onAlertsChanged }: AlertsViewProps) {
     webhookUrl: '',
     ntfyUrl: 'https://ntfy.sh',
     ntfyTopic: '',
+    telegramChatId: '',
   });
+  const [telegramToken, setTelegramToken] = useState('');
   const [showUnackOnly, setShowUnackOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -67,6 +70,7 @@ export function AlertsView({ onAlertsChanged }: AlertsViewProps) {
         webhookUrl: cfgRes.config.webhookUrl ?? '',
         ntfyUrl: cfgRes.config.ntfyUrl ?? 'https://ntfy.sh',
         ntfyTopic: cfgRes.config.ntfyTopic ?? '',
+        telegramChatId: cfgRes.config.telegramChatId ?? '',
       });
       if (digRes) {
         setDigestCfg(digRes.config);
@@ -112,19 +116,38 @@ export function AlertsView({ onAlertsChanged }: AlertsViewProps) {
         webhookUrl: config.webhookUrl?.trim() || '',
         ntfyUrl: config.ntfyUrl?.trim() || '',
         ntfyTopic: config.ntfyTopic?.trim() || '',
+        telegramChatId: config.telegramChatId?.trim() || '',
+        // Left out when empty, so the saved token is kept
+        telegramBotToken: telegramToken.trim() || undefined,
       });
       setConfig({
         ...res.config,
         webhookUrl: res.config.webhookUrl ?? '',
         ntfyUrl: res.config.ntfyUrl ?? 'https://ntfy.sh',
         ntfyTopic: res.config.ntfyTopic ?? '',
+        telegramChatId: res.config.telegramChatId ?? '',
       });
+      setTelegramToken('');
       setNotice('Alert thresholds and notification channels saved.');
       setTimeout(() => setNotice(null), 3000);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to save alert configuration');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleRemoveTelegram() {
+    setNotice(null);
+    setError(null);
+    try {
+      await api.updateAlertConfig({ telegramBotToken: null, telegramChatId: '' });
+      // Other unsaved changes in the form are kept
+      setConfig((c) => ({ ...c, telegramBotTokenSet: false, telegramChatId: '' }));
+      setTelegramToken('');
+      setNotice('Telegram removed.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to remove Telegram');
     }
   }
 
@@ -139,8 +162,13 @@ export function AlertsView({ onAlertsChanged }: AlertsViewProps) {
       setNotice(
         res.delivered.length > 0
           ? `Test alert logged & dispatched via: ${res.delivered.join(', ')}.`
-          : 'Test alert logged in-app (configure Webhook or ntfy topic to test external push).',
+          : res.failed.length > 0
+            ? 'Test alert logged in-app.'
+            : 'Test alert logged in-app (save a webhook, ntfy topic or Telegram bot to test external push).',
       );
+      if (res.failed.length > 0) {
+        setError(`Could not send via ${res.failed.join(', ')}. Check those settings and try again.`);
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to send test alert');
     } finally {
@@ -192,7 +220,7 @@ export function AlertsView({ onAlertsChanged }: AlertsViewProps) {
             Alerts &amp; Notifications
           </h1>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Proactive telemetry anomaly alerts with optional Webhook and ntfy push delivery.
+            Proactive telemetry anomaly alerts with optional webhook, ntfy and Telegram delivery.
           </p>
         </div>
         <button
@@ -300,7 +328,7 @@ export function AlertsView({ onAlertsChanged }: AlertsViewProps) {
         <div className="xl:col-span-5">
           <form
             onSubmit={handleSaveConfig}
-            className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 space-y-4 sticky top-5"
+            className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 space-y-4"
           >
             <h2 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
               <Sliders className="w-4 h-4 text-emerald-400" />
@@ -411,6 +439,14 @@ export function AlertsView({ onAlertsChanged }: AlertsViewProps) {
                   />
                 </div>
               </div>
+              <TelegramSettings
+                token={telegramToken}
+                tokenSaved={Boolean(config.telegramBotTokenSet)}
+                chatId={config.telegramChatId ?? ''}
+                onToken={setTelegramToken}
+                onChatId={(telegramChatId) => setConfig((c) => ({ ...c, telegramChatId }))}
+                onRemove={handleRemoveTelegram}
+              />
             </div>
 
             <button

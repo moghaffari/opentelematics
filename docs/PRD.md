@@ -41,7 +41,7 @@ Checked against the code on 2026-12-21. IDs refer to the feature tables in §6. 
 | BH-1 | Estimated full range over time | Battery capacity estimate |
 | BH-2 | Standby loss per day, Sentry Mode cost | Cabin overheat protection share |
 | BH-3 | Software version history | Release notes |
-| AL-1 | Webhook and ntfy | Web Push, email, Telegram, Pushover |
+| AL-1 | Webhook, ntfy and Telegram | Web Push, email, Pushover |
 | AL-2 | Low battery, unlocked, open door/window/trunk, tire pressure, software update | Charge complete, charging stopped, sentry event |
 | AL-3 | Places used for tariffs and auto-tagging | Enter and exit alerts |
 | AL-5 | Budget warning and paused alerts | Tesla billing-limit and streaming alerts |
@@ -408,7 +408,7 @@ The stream-mode estimate assumes ~15 signals at 10–30 s intervals while drivin
 | **v1** | Alerts, geofences, battery health, sharing; streaming, MQTT/Home Assistant and full TeslaMate import | Streaming and MQTT/Home Assistant not started, the rest shipped or partly done |
 | **v2+** | Second brand, trip analytics; rule engine, energy data, Postgres | Volvo is connected and trip analytics shipped, the rest not started |
 
-**Next up (proposed):** place names for drives (DR-4), missing alerts (AL-2), connecting Smartcar, then streaming.
+**Next up (proposed):** place names for drives (DR-4), missing alerts (AL-2), then streaming. Smartcar is on hold.
 
 Exit criteria (the MVP one has not been confirmed yet):
 
