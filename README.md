@@ -9,10 +9,23 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
 
 ---
 
+## Supported cars
+
+| Brand | Connects through | Status |
+|---|---|---|
+| **Tesla** | Tesla Fleet API | Working |
+| **Volvo** | Connected Vehicle and Energy APIs | Connected: battery, charging, mileage, doors and tyres, no location |
+| **BMW, MINI** | BMW CarData | Early: live values worked on one real car, past charges not confirmed yet. See [docs/BMW.md](./docs/BMW.md) |
+| **Hyundai, Kia, Genesis** | Vehicle Data API (Bluelink, Kia Connect, Genesis Connected Services), Europe only | New: **not yet tested with a real car**. See [docs/HYUNDAI.md](./docs/HYUNDAI.md) |
+
+All connections use the maker's official service and are read-only. What is shown depends on the brand and model. **Do you have one of the early brands?** Try it with the [BMW](./docs/BMW_TESTING.md) or [Hyundai, Kia and Genesis](./docs/HYUNDAI_TESTING.md) checklist and tell us what works.
+
+---
+
 ## Key Features
 
 - **Strictly Read-Only by Design:** Never wakes sleeping vehicles, never sends remote commands, and never mutates car state. Uses read-only Tesla Fleet API OAuth scopes (`openid`, `offline_access`, `user_data`, `vehicle_device_data`, `vehicle_location`) with zero virtual key pairing required. The optional Supercharger receipt sync is off by default; enabling it requests Tesla's `vehicle_charging_cmds` scope, which Tesla requires to read billing history. OpenTelematics only makes `GET` requests with it, but the token itself could be used for charging commands.
-- **Multi-Brand Hexagonal Core (Tesla, Volvo, BMW, Hyundai/Kia/Genesis):** Tesla Fleet API (`@opentelematics/provider-tesla`) and Volvo Cars Connected Vehicle & Energy API v2 (`@opentelematics/provider-volvo`) plug in through the same strictly read-only `VehicleProvider` contract. BMW and MINI connect through BMW CarData (`@opentelematics/provider-bmw`), which is new and **not yet tested with a real car**: see [docs/BMW.md](./docs/BMW.md). Hyundai, Kia and Genesis connect in Europe through the maker's Vehicle Data API (`@opentelematics/provider-hyundai`), which is also new and **not yet tested with a real car**: see [docs/HYUNDAI.md](./docs/HYUNDAI.md). A Smartcar adapter (~40 brands) is included as a tested library, but is **not yet connected** to the app. Add more OEMs in a single package (see [docs/PROVIDER_GUIDE.md](./docs/PROVIDER_GUIDE.md)).
+- **Multi-Brand Core:** Every brand plugs in through the same strictly read-only `VehicleProvider` contract; see [Supported cars](#supported-cars). A new brand needs only one package (see [docs/PROVIDER_GUIDE.md](./docs/PROVIDER_GUIDE.md)).
 - **Dual-Runtime ($0 Cloud or Self-Hosted Pi/VPS):** One TypeScript codebase runs on **Cloudflare Workers Free Tier** (D1 + Durable Object SQLite + KV + Cron) and **Node.js 24+ / Docker** (built-in `node:sqlite` WAL, zero native `node-gyp` compilation).
 - **Mandatory MFA + Pluggable SSO:** Default-deny `/api/*` authentication with mandatory **RFC 6238 TOTP MFA** (QR setup + hashed recovery codes), local owner login, and **Google / GitHub OAuth** behind a pluggable `IdentityProvider` (ready for OIDC & SAML 2.0).
 - **Passkeys:** Optionally sign in with a face, fingerprint, device PIN or security key instead of a password and code. Add them under **Data & Security**. They need the https address in `PUBLIC_BASE_URL` (or `localhost`); on a plain `http` or IP address, password sign-in still works.
@@ -23,7 +36,7 @@ Monitor drives, charging sessions, battery health, API spend, and tax-deductible
   - Live **Server-Sent Events (`/api/events/stream`)** with sidebar connection indicator and instant snapshot/alert updates, also from scheduled checks. On Cloudflare, use the WebSocket `/api/events/ws` instead; the SSE address answers `410` there.
   - Interactive SVG **Drive Telemetry Charts** (Speed, Elevation, SoC) and **DC/AC Charge Curve Charts** (kW vs. SoC), plus **Battery Health & Vampire Drain** analytics (`HealthView`).
   - **OpenStreetMap Geofence Circles** with automatic electricity tariff pricing (`PlacesView`). *(Address lookup via Nominatim is planned; the library code is not yet connected.)*
-  - Rule-based **Alerts** with Webhook, `ntfy` & Telegram notifications (`AlertsView`).
+  - Rule-based **Alerts** (charging complete or stopped early, low battery, left unlocked or open, tire pressure, software update, API budget) sent to Telegram, `ntfy` or a webhook (`AlertsView`).
   - **Personal Access Tokens (`ot_pat_*`)** for read-only REST integrations + machine-readable **OpenAPI 3.1 (`/api/openapi.json`, 55 paths)**.
   - **Location Privacy & Retention** (pause GPS logging, prune old raw coordinates), **GPX 1.1** drive exports, full **JSON backups**, **CSV importer**, and persistent **Security Audit Log** (`SettingsView`).
 - **v2 Features (Tax Automation, Analytics, TCO, Privacy Share Links & Digests):**
@@ -62,9 +75,9 @@ flowchart LR
     TESLA["@opentelematics/provider-tesla"]
     VOLVO["@opentelematics/provider-volvo"]
     BMW["@opentelematics/provider-bmw"]
-    SIM["@opentelematics/provider-simulator"]
     HYUNDAI["@opentelematics/provider-hyundai"]
-    NEW["Future: Rivian / Smartcar"]
+    SIM["@opentelematics/provider-simulator"]
+    NEW["Future: more brands"]
   end
 
   UI --> Runtimes
@@ -95,6 +108,7 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │   ├── ARCHITECTURE.md                    # Hexagonal architecture, dual-runtime strategy & state machine
 │   ├── STATUS.md                          # Work-package status tracker (WP-0 through WP-16)
 │   ├── SECURITY_REVIEW.md                 # Security & privacy audit report + production hardening guide
+│   ├── BMW.md, HYUNDAI.md                 # Setup guides per brand, each with a *_TESTING.md checklist
 │   ├── PROVIDER_GUIDE.md                  # Contributor guide for adding new vehicle brands
 │   ├── CLOUDFLARE_DEPLOY.md               # Step-by-step Cloudflare Workers Free-Tier deployment guide
 │   └── work-packages/                     # Detailed per-work-package completion records (WP-0.md – WP-16.md)
@@ -139,6 +153,11 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │   │   │   └── pricing.ts                 # PricingModel loader
 │   │   └── tests/                         # Unit + conformance tests
 │   │
+│   ├── provider-volvo/                    # @opentelematics/provider-volvo (Connected Vehicle & Energy APIs)
+│   ├── provider-bmw/                      # @opentelematics/provider-bmw (BMW CarData, also MINI)
+│   ├── provider-hyundai/                  # @opentelematics/provider-hyundai (Hyundai, Kia & Genesis)
+│   ├── mcp/                               # @opentelematics/mcp (Read-only tools for AI assistants)
+│   │
 │   ├── provider-smartcar/                 # @opentelematics/provider-smartcar (Library only, not yet connected)
 │   │   ├── src/
 │   │   │   ├── smartcar-provider.ts       # Read-only VehicleProvider covering ~40 OEM brands (validates G3)
@@ -160,6 +179,8 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │   └── server/                            # @opentelematics/server (Runtime-agnostic Hono REST API)
 │       ├── src/
 │       │   ├── app.ts                     # Default-deny auth/MFA/PAT/RBAC middleware & all /api/* routes
+│       │   ├── {bmw,hyundai}-routes.ts    # Setup pages' API for BMW and Hyundai/Kia/Genesis
+│       │   ├── notifications.ts           # Sends alerts and retries failed charging alerts
 │       │   ├── passkey-routes.ts          # Passkey (WebAuthn) sign-in and management
 │       │   ├── events.ts                  # Live SSE event bus (/api/events/stream)
 │       │   ├── openapi.ts                 # Machine-readable OpenAPI 3.1 spec (/api/openapi.json, 55 paths)
@@ -193,7 +214,7 @@ For deep-dive design details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 │   │           ├── AlertsView.tsx         # Alert rules, event feed, unread badge & Webhook/ntfy/Telegram config
 │   │           ├── SettingsView.tsx       # PATs/OpenAPI 3.1, Location Privacy/Retention, JSON/CSV & Audit Log
 │   │           ├── BudgetView.tsx         # API Cost Governor dashboard, forecast & polling profiles
-│   │           └── TeslaOnboardingView.tsx# Step-by-step read-only Tesla Fleet API setup wizard
+│   │           └── *OnboardingView.tsx    # Setup page for each brand (Tesla, Volvo, BMW, Hyundai/Kia/Genesis)
 │   │
 │   ├── cloudflare/                        # @opentelematics/cloudflare (Cloudflare Workers Entrypoint)
 │   │   ├── wrangler.toml.example          # Template: D1, KV, Durable Objects (SQLite), Cron, [env.demo] & Assets config
@@ -347,6 +368,8 @@ npm test                               # Run all Vitest unit, storage, provider 
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | Hexagonal ports & adapters, dual-runtime design & sleep-aware state machine |
 | [docs/SECURITY_REVIEW.md](./docs/SECURITY_REVIEW.md) | Security & privacy audit report + production hardening checklist |
 | [docs/MCP.md](./docs/MCP.md) | Connecting AI assistants (Claude, Gemini CLI, LM Studio, Open WebUI) over MCP |
+| [docs/BMW.md](./docs/BMW.md) | Connecting a BMW or MINI |
+| [docs/HYUNDAI.md](./docs/HYUNDAI.md) | Connecting a Hyundai, Kia or Genesis |
 | [docs/PROVIDER_GUIDE.md](./docs/PROVIDER_GUIDE.md) | Step-by-step contributor guide to add a new car brand in one package |
 | [docs/CLOUDFLARE_DEPLOY.md](./docs/CLOUDFLARE_DEPLOY.md) | Step-by-step Cloudflare Workers Free-Tier deployment & D1 migrations guide |
 

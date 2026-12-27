@@ -1,7 +1,7 @@
 # PRD: Open Vehicle Telemetry Platform
 
 > **Name:** `OpenTelematics`
-> **Status:** v0.3 · **Owner:** Product · **Last updated:** 2026-12-20
+> **Status:** v0.3 · **Owner:** Product · **Last updated:** 2026-12-27
 > **Initial provider:** Tesla (Fleet API + Fleet Telemetry) · **Built to support:** any OEM or aggregator API
 
 > Sections 1–13 describe the goals and plan. [Implementation status](#implementation-status) shows what exists today.
@@ -407,9 +407,9 @@ The stream-mode estimate assumes ~15 signals at 10–30 s intervals while drivin
 | **M0** | Core model, provider interface, storage adapters, simulator | Built |
 | **MVP** | Tesla poll mode, Cloudflare and Docker, dashboard, drives, charges, cost governor | Built, apart from the gaps listed under [Implementation status](#implementation-status) |
 | **v1** | Alerts, geofences, battery health, sharing; streaming, MQTT/Home Assistant and full TeslaMate import | Streaming and MQTT/Home Assistant not started, the rest shipped or partly done |
-| **v2+** | Second brand, trip analytics; rule engine, energy data, Postgres | Volvo is connected and trip analytics shipped, the rest not started |
+| **v2+** | Second brand, trip analytics; rule engine, energy data, Postgres | Volvo, BMW and Hyundai/Kia/Genesis are connected and trip analytics shipped, the rest not started |
 
-**Next up (proposed):** place names for drives (DR-4), missing alerts (AL-2), then streaming. Smartcar is on hold.
+**Next up (proposed):** place names for drives (DR-4), arrival and departure alerts, then streaming. Smartcar is on hold.
 
 Exit criteria (the MVP one has not been confirmed yet):
 

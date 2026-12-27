@@ -114,7 +114,7 @@ flowchart LR
 | `StorageAdapter` | `@opentelematics/core` | Persistence for vehicles, snapshots, positions, drives, charge sessions, parking sessions, command audit logs, API usage, users, settings, encrypted credentials, geofences, and tariffs. |
 | `CacheAdapter` | `@opentelematics/core` | Low-latency read-heavy caching (Cloudflare KV on Workers, in-memory or SQLite on Node). Never used for high-write telemetry. |
 | `RealtimePublisher` | `@opentelematics/core` | Broadcasts `DomainEvent`s and live `CanonicalSnapshot` updates per vehicle (Durable Object WebSockets on CF). The dashboard itself listens to the `EventHub`: in memory through SSE on Node, and relayed by one extra Durable Object (`:live-feed`) over `/api/events/ws` on CF. |
-| `Notifier` | `@opentelematics/core` | Dispatches user alerts (Web Push, Telegram, ntfy, Pushover, webhooks). |
+| `Notifier` | `@opentelematics/core` | Dispatches user alerts (Telegram, ntfy, webhooks). |
 
 ---
 
